@@ -64,35 +64,6 @@ resource "aws_route_table_association" "public" {
   route_table_id = aws_route_table.public.id
 }
 
-resource "aws_security_group" "load_balancer" {
-  name        = "${local.name}-alb"
-  description = "Public HTTPS entry point"
-  vpc_id      = aws_vpc.main.id
-
-  ingress {
-    from_port   = 80
-    to_port     = 80
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  ingress {
-    from_port   = 443
-    to_port     = 443
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  tags = { Name = "${local.name}-alb" }
-}
-
 resource "aws_security_group" "api" {
   name        = "${local.name}-api"
   description = "Fargate API tasks"
@@ -102,7 +73,7 @@ resource "aws_security_group" "api" {
     from_port       = 8000
     to_port         = 8000
     protocol        = "tcp"
-    security_groups = [aws_security_group.load_balancer.id]
+    security_groups = [aws_security_group.api_gateway.id]
   }
 
   egress {
@@ -113,6 +84,21 @@ resource "aws_security_group" "api" {
   }
 
   tags = { Name = "${local.name}-api" }
+}
+
+resource "aws_security_group" "api_gateway" {
+  name        = "${local.name}-api-gateway"
+  description = "API Gateway VPC link"
+  vpc_id      = aws_vpc.main.id
+
+  egress {
+    from_port   = 8000
+    to_port     = 8000
+    protocol    = "tcp"
+    cidr_blocks = [aws_vpc.main.cidr_block]
+  }
+
+  tags = { Name = "${local.name}-api-gateway" }
 }
 
 resource "aws_security_group" "database" {
@@ -438,67 +424,93 @@ resource "aws_acm_certificate" "api" {
   lifecycle { create_before_destroy = true }
 }
 
-resource "aws_lb" "api" {
-  name               = "miscellary-api"
-  internal           = false
-  load_balancer_type = "application"
-  security_groups    = [aws_security_group.load_balancer.id]
-  subnets            = aws_subnet.public[*].id
-}
-
-resource "aws_lb_target_group" "api" {
-  name                 = "miscellary-api"
-  port                 = 8000
-  protocol             = "HTTP"
-  target_type          = "ip"
-  vpc_id               = aws_vpc.main.id
-  deregistration_delay = 30
-
-  health_check {
-    enabled             = true
-    path                = "/api/v1/health/"
-    healthy_threshold   = 2
-    unhealthy_threshold = 3
-    timeout             = 5
-    interval            = 15
-    matcher             = "200"
-  }
-}
-
 resource "aws_acm_certificate_validation" "api" {
   count                   = local.service_enabled ? 1 : 0
   certificate_arn         = aws_acm_certificate.api.arn
   validation_record_fqdns = [for option in aws_acm_certificate.api.domain_validation_options : option.resource_record_name]
 }
 
-resource "aws_lb_listener" "http" {
-  count             = local.service_enabled ? 1 : 0
-  load_balancer_arn = aws_lb.api.arn
-  port              = 80
-  protocol          = "HTTP"
+resource "aws_service_discovery_private_dns_namespace" "main" {
+  name = "miscellary.internal"
+  vpc  = aws_vpc.main.id
+}
 
-  default_action {
-    type = "redirect"
-    redirect {
-      port        = "443"
-      protocol    = "HTTPS"
-      status_code = "HTTP_301"
+# API Gateway reads the task's port from the SRV registration.
+resource "aws_service_discovery_service" "api" {
+  name = "api"
+
+  dns_config {
+    namespace_id   = aws_service_discovery_private_dns_namespace.main.id
+    routing_policy = "MULTIVALUE"
+
+    dns_records {
+      type = "SRV"
+      ttl  = 10
     }
   }
 }
 
-resource "aws_lb_listener" "https" {
-  count             = local.service_enabled ? 1 : 0
-  load_balancer_arn = aws_lb.api.arn
-  port              = 443
-  protocol          = "HTTPS"
-  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
-  certificate_arn   = aws_acm_certificate_validation.api[0].certificate_arn
+resource "aws_apigatewayv2_vpc_link" "api" {
+  name               = "miscellary-api"
+  security_group_ids = [aws_security_group.api_gateway.id]
+  subnet_ids         = aws_subnet.public[*].id
+}
 
-  default_action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.api.arn
+resource "aws_apigatewayv2_api" "api" {
+  name                         = "miscellary-api"
+  protocol_type                = "HTTP"
+  disable_execute_api_endpoint = true
+}
+
+resource "aws_apigatewayv2_integration" "api" {
+  api_id                 = aws_apigatewayv2_api.api.id
+  integration_type       = "HTTP_PROXY"
+  integration_method     = "ANY"
+  integration_uri        = aws_service_discovery_service.api.arn
+  connection_type        = "VPC_LINK"
+  connection_id          = aws_apigatewayv2_vpc_link.api.id
+  payload_format_version = "1.0"
+  timeout_milliseconds   = 30000
+
+  # The custom domain only accepts HTTPS. API Gateway won't set X-Forwarded-Proto, so Django reads this.
+  request_parameters = {
+    "overwrite:header.X-Forwarded-Scheme" = "https"
   }
+}
+
+resource "aws_apigatewayv2_route" "api" {
+  api_id    = aws_apigatewayv2_api.api.id
+  route_key = "$default"
+  target    = "integrations/${aws_apigatewayv2_integration.api.id}"
+}
+
+resource "aws_apigatewayv2_stage" "api" {
+  api_id      = aws_apigatewayv2_api.api.id
+  name        = "$default"
+  auto_deploy = true
+
+  default_route_settings {
+    throttling_rate_limit  = 100
+    throttling_burst_limit = 200
+  }
+}
+
+resource "aws_apigatewayv2_domain_name" "api" {
+  count       = local.service_enabled ? 1 : 0
+  domain_name = var.api_domain
+
+  domain_name_configuration {
+    certificate_arn = aws_acm_certificate_validation.api[0].certificate_arn
+    endpoint_type   = "REGIONAL"
+    security_policy = "TLS_1_2"
+  }
+}
+
+resource "aws_apigatewayv2_api_mapping" "api" {
+  count       = local.service_enabled ? 1 : 0
+  api_id      = aws_apigatewayv2_api.api.id
+  domain_name = aws_apigatewayv2_domain_name.api[0].id
+  stage       = aws_apigatewayv2_stage.api.id
 }
 
 resource "aws_cloudwatch_log_group" "api" {
@@ -513,6 +525,11 @@ resource "aws_ecs_cluster" "main" {
     name  = "containerInsights"
     value = "disabled"
   }
+}
+
+resource "aws_ecs_cluster_capacity_providers" "main" {
+  cluster_name       = aws_ecs_cluster.main.name
+  capacity_providers = ["FARGATE", "FARGATE_SPOT"]
 }
 
 data "aws_iam_policy_document" "ecs_tasks_assume" {
@@ -671,8 +688,8 @@ resource "aws_ecs_service" "api" {
   cluster                            = aws_ecs_cluster.main.id
   task_definition                    = aws_ecs_task_definition.api[0].arn
   desired_count                      = 1
-  launch_type                        = "FARGATE"
   platform_version                   = "LATEST"
+  force_new_deployment               = true
   health_check_grace_period_seconds  = 120
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200
@@ -683,19 +700,25 @@ resource "aws_ecs_service" "api" {
     rollback = true
   }
 
+  # Spot can reclaim the only task, leaving a short gap while ECS starts another.
+  capacity_provider_strategy {
+    capacity_provider = "FARGATE_SPOT"
+    weight            = 1
+  }
+
   network_configuration {
     subnets          = aws_subnet.public[*].id
     security_groups  = [aws_security_group.api.id]
     assign_public_ip = true
   }
 
-  load_balancer {
-    target_group_arn = aws_lb_target_group.api.arn
-    container_name   = "api"
-    container_port   = 8000
+  service_registries {
+    registry_arn   = aws_service_discovery_service.api.arn
+    container_name = "api"
+    container_port = 8000
   }
 
-  depends_on = [aws_lb_listener.https]
+  depends_on = [aws_ecs_cluster_capacity_providers.main]
 
   lifecycle { ignore_changes = [task_definition] }
 }
@@ -745,31 +768,32 @@ resource "aws_cloudwatch_metric_alarm" "api_5xx" {
   alarm_name          = "miscellary-api-5xx"
   comparison_operator = "GreaterThanThreshold"
   evaluation_periods  = 1
-  metric_name         = "HTTPCode_Target_5XX_Count"
-  namespace           = "AWS/ApplicationELB"
+  metric_name         = "5xx"
+  namespace           = "AWS/ApiGateway"
   period              = 300
   statistic           = "Sum"
   threshold           = 5
   treat_missing_data  = "notBreaching"
   alarm_actions       = local.alarm_actions
-  dimensions          = { LoadBalancer = aws_lb.api.arn_suffix }
+  dimensions          = { ApiId = aws_apigatewayv2_api.api.id }
 }
 
+# ECS stops publishing service CPU when no task is running, so missing data is the outage signal.
 resource "aws_cloudwatch_metric_alarm" "api_availability" {
   count               = local.service_enabled ? 1 : 0
-  alarm_name          = "miscellary-api-no-healthy-target"
+  alarm_name          = "miscellary-api-no-running-task"
   comparison_operator = "LessThanThreshold"
-  evaluation_periods  = 2
-  metric_name         = "HealthyHostCount"
-  namespace           = "AWS/ApplicationELB"
+  evaluation_periods  = 3
+  metric_name         = "CPUUtilization"
+  namespace           = "AWS/ECS"
   period              = 60
-  statistic           = "Minimum"
+  statistic           = "SampleCount"
   threshold           = 1
   treat_missing_data  = "breaching"
   alarm_actions       = local.alarm_actions
   dimensions = {
-    LoadBalancer = aws_lb.api.arn_suffix
-    TargetGroup  = aws_lb_target_group.api.arn_suffix
+    ClusterName = aws_ecs_cluster.main.name
+    ServiceName = "miscellary-api"
   }
 }
 

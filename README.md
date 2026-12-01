@@ -201,8 +201,8 @@ refresh tokens. The web client receives its refresh token in an HttpOnly cookie.
 client stores its refresh token in SecureStore. Uploads go directly from clients to
 S3-compatible storage through presigned URLs.
 
-The production target is Vercel for the web client and one AWS ECS Fargate task behind an HTTPS
-load balancer, with RDS PostgreSQL, S3, and SES for supporting services. Terraform owns the AWS
+The production target is Vercel for the web client and one AWS ECS Fargate Spot task behind an
+API Gateway HTTP API, with RDS PostgreSQL, S3, and SES for supporting services. Terraform owns the AWS
 resources and GitHub Actions deploys through OIDC. The same production images and environment
 contract remain available for the Ubuntu VPS fallback.
 

@@ -205,7 +205,7 @@ LOGGING = {
     },
     "root": {"handlers": ["console", "alerts"], "level": "INFO"},
     "loggers": {
-        # Bots probing the load balancer's raw IP trip this constantly; Django already answers 400.
+        # Bots probing with a raw IP or a stray Host header trip this; Django already answers 400.
         "django.security.DisallowedHost": {"handlers": ["console"], "propagate": False},
     },
 }

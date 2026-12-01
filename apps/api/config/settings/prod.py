@@ -41,9 +41,9 @@ EMAIL_HOST_USER = env.str("EMAIL_HOST_USER")
 EMAIL_HOST_PASSWORD = env.str("EMAIL_HOST_PASSWORD")
 EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=10)
 
-# The load balancer owns the HTTP redirect and forwards HTTPS requests to the task.
-# Redirecting again in Django would also redirect its internal health checks.
-SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+# API Gateway only accepts HTTPS and sets this header, since it can't set X-Forwarded-Proto.
+# Redirecting in Django would also redirect the container's own health check.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_SCHEME", "https")
 SECURE_SSL_REDIRECT = False
 SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SECURE = True

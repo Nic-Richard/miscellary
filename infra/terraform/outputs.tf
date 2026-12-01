@@ -2,8 +2,8 @@ output "ecr_repository_url" {
   value = aws_ecr_repository.api.repository_url
 }
 
-output "api_load_balancer_dns" {
-  value = aws_lb.api.dns_name
+output "api_gateway_target" {
+  value = local.service_enabled ? aws_apigatewayv2_domain_name.api[0].domain_name_configuration[0].target_domain_name : null
 }
 
 output "api_certificate_validation" {
