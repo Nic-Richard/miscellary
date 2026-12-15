@@ -15,7 +15,8 @@ from django.views.decorators.http import require_POST
 from cards import tag_review
 from cards.models import CardSet, SetRemoval, TagMergeSuggestion
 from cards.removal import REPORT_REASONS, remove_set
-from social.models import Feedback, Report
+from social.models import Feedback, Notification, Report
+from social.notifications import notify_creator
 
 from .models import ModerationAction
 
@@ -325,6 +326,7 @@ def moderate(data: dict) -> dict:
             CardSet.Status.HIDDEN if data["action"] == "hide" else CardSet.Status.PUBLISHED
         )
         card_set.save(update_fields=["status"])
+        notify_creator(card_set, Notification.Kind.SET_REVIEW, {"hidden": data["action"] == "hide"})
     if data["action"] == "remove_set":
         assert isinstance(target, Report)
         card_set = target.card_set or (target.card.card_set if target.card else None)

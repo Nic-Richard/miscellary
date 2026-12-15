@@ -1,4 +1,4 @@
-import { setRemovalNotice } from '@miscellary/shared';
+import { setRemovalNotice, setReviewNotice } from '@miscellary/shared';
 import type { Notification } from '@miscellary/shared';
 import Feather from '@expo/vector-icons/Feather';
 import { router, Stack, useFocusEffect } from 'expo-router';
@@ -20,6 +20,7 @@ const ICONS: Record<Notification['kind'], React.ComponentProps<typeof Feather>['
   lounge_reply: 'corner-down-right',
   lounge_mention: 'at-sign',
   set_removed: 'alert-octagon',
+  set_review: 'eye',
 };
 
 function when(iso: string): string {
@@ -77,6 +78,11 @@ function describe(n: Notification): { text: string; go: (() => void) | null } {
     }
     case 'set_removed':
       return { text: setRemovalNotice(n).text, go: null };
+    case 'set_review':
+      return {
+        text: setReviewNotice(n),
+        go: (n.detail as { hidden?: boolean }).hidden ? null : toSet,
+      };
   }
 }
 
@@ -143,7 +149,7 @@ function Row({ notification, last }: { notification: Notification; last: boolean
   );
 }
 
-type Filter = 'all' | 'likes' | 'comments' | 'lounge' | 'follow' | 'removals';
+type Filter = 'all' | 'likes' | 'comments' | 'lounge' | 'follow' | 'moderation';
 
 const FILTERS: { value: Filter; label: string; kinds: Notification['kind'][] }[] = [
   { value: 'all', label: 'All', kinds: [] },
@@ -151,7 +157,7 @@ const FILTERS: { value: Filter; label: string; kinds: Notification['kind'][] }[]
   { value: 'comments', label: 'Comments', kinds: ['set_comment', 'comment_reply'] },
   { value: 'lounge', label: 'Lounge', kinds: ['lounge_reply', 'lounge_mention'] },
   { value: 'follow', label: 'Followers', kinds: ['follow'] },
-  { value: 'removals', label: 'Removals', kinds: ['set_removed'] },
+  { value: 'moderation', label: 'Moderation', kinds: ['set_removed', 'set_review'] },
 ];
 
 function matches(filter: Filter, n: Notification) {

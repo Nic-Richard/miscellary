@@ -5,6 +5,13 @@ function count(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+export function setReviewNotice(n: Notification): string {
+  const set = n.set_title ?? 'your set';
+  return (n.detail as { hidden?: boolean }).hidden
+    ? `hid your set ${set} while a report is reviewed. Collectors keep their copies but can't trade them until it's back.`
+    : `made your set ${set} visible again after reviewing a report`;
+}
+
 export function setRemovalNotice(n: Notification): { text: string; lines: string[] } {
   const detail = n.detail as SetRemovalDetail;
   const set = n.set_title ?? 'a set';

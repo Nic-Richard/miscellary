@@ -1,12 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import type { Notification } from './api';
-import { setRemovalNotice } from './notices';
+import { setRemovalNotice, setReviewNotice } from './notices';
 
 const base = {
   kind: 'set_removed',
   actor: null,
   set_title: 'Pocket Geology',
 } as Notification;
+
+describe('Set review notices', () => {
+  it('says whether the set was hidden or restored', () => {
+    const notice = { ...base, kind: 'set_review' } as Notification;
+    expect(setReviewNotice({ ...notice, detail: { hidden: true } })).toMatch(
+      /^hid your set Pocket Geology while a report is reviewed\./,
+    );
+    expect(setReviewNotice({ ...notice, detail: { hidden: false } })).toBe(
+      'made your set Pocket Geology visible again after reviewing a report',
+    );
+  });
+});
 
 describe('Set removal notices', () => {
   it('tells a collector only what happened to them', () => {

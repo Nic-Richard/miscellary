@@ -204,9 +204,9 @@ class NotificationSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_detail(self, obj: Notification) -> dict:
-        if obj.kind != Notification.Kind.SET_REMOVED:
-            return {}
-        return {**obj.detail, "units_per_star": CREDIT_UNITS_PER_CREDIT}
+        if obj.kind == Notification.Kind.SET_REMOVED:
+            return {**obj.detail, "units_per_star": CREDIT_UNITS_PER_CREDIT}
+        return obj.detail if obj.kind == Notification.Kind.SET_REVIEW else {}
 
     def get_set_slug(self, obj: Notification) -> str | None:
         card_set = obj.card_set

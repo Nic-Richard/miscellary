@@ -8,6 +8,7 @@ from django.core import mail
 from django.db import connection
 from django.urls import reverse
 from django.utils import timezone
+from rest_framework.test import APIClient
 
 from accounts.lifecycle import delete_account
 from billing import actions as billing
@@ -113,6 +114,9 @@ def test_creator_who_spent_the_reward_is_left_owing_and_cannot_trade(user):
 
     assert units(user) == -10000
     assert billing.trade_restricted(user)
+    client = APIClient()
+    client.force_authenticate(user)
+    assert client.get(reverse("social:status")).json()["tickets"] == -10
     with pytest.raises(packs.PackError):
         packs.open_pack_with_stars(user, other_set, uuid4(), 50000)
     send_notice_emails()
