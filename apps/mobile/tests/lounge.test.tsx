@@ -139,7 +139,7 @@ describe('follows', () => {
     expect(screen.queryByText('Could not follow Ada.')).toBeNull();
   });
 
-  test('switching accounts does not reuse the last account’s answers', async () => {
+  test("switching accounts does not reuse the last account's answers", async () => {
     const cy = { ...ada, username: 'cy', display_name: 'Cy' };
     const SUMMARY = /\/users\/cy\/summary\/$/;
     const view = await render(<AuthorSheet username="cy" onClose={() => undefined} />);

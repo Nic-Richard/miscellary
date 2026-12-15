@@ -41,7 +41,6 @@ interface Entry<S, I> {
   wanted: I | null;
   sending: boolean;
   error: string | null;
-  /** Which button the failed choice came from, so only that one shows the error. */
   errorFrom: string | null;
   /** Clock time of a block saved meanwhile; it outranks an answer to a request sent before it. */
   blockedAt: number;
