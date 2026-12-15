@@ -28,6 +28,7 @@ class PackOpening(models.Model):
     subscription_period = models.ForeignKey(
         "billing.SubscriptionPeriod", null=True, blank=True, on_delete=models.SET_NULL
     )
+    refunded_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-opened_at"]

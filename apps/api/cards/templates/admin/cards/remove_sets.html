@@ -1,0 +1,24 @@
+{% extends "admin/base_site.html" %}
+
+{% block content %}
+<p>Removing a set takes every copy out of every collection and cancels pending trades that include them. Collectors get back the tickets they spent on its packs, and bonus packs from a membership month that's still running. The creator loses the tickets the set earned them, even if that leaves them owing. Everyone involved gets a notice in the app and an email. This can't be undone.</p>
+{% if sets %}
+<ul>
+  {% for card_set in sets %}<li>{{ card_set.title }} by @{{ card_set.creator.username }} ({{ card_set.get_status_display }})</li>{% endfor %}
+</ul>
+<form method="post">
+  {% csrf_token %}
+  {% for card_set in sets %}<input type="hidden" name="{{ action_checkbox_name }}" value="{{ card_set.pk }}">{% endfor %}
+  <input type="hidden" name="action" value="remove_for_violation">
+  <input type="hidden" name="confirm" value="yes">
+  <p>
+    <label for="reason">Reason, shown to the creator word for word</label><br>
+    <textarea id="reason" name="reason" rows="3" cols="80" maxlength="500" required>{{ reason }}</textarea>
+  </p>
+  <input type="submit" value="Remove {{ sets|length }} set{{ sets|length|pluralize }}">
+  <a href="{% url 'admin:cards_cardset_changelist' %}">Cancel</a>
+</form>
+{% else %}
+<p>No selected sets can be removed. Drafts and sets already removed are skipped.</p>
+{% endif %}
+{% endblock %}

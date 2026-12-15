@@ -1,9 +1,11 @@
-from django.contrib import admin
+from django.contrib import admin, messages
+from django.contrib.admin import helpers
+from django.template.response import TemplateResponse
 from django.utils import timezone
 
 from . import tag_groups
-from .models import CardDefinition, CardSet, Tag, TagMergeSuggestion
-from .removal import remove_set
+from .models import CardDefinition, CardSet, SetRemoval, Tag, TagMergeSuggestion
+from .removal import RemovalError, remove_set
 
 
 class CardInline(admin.TabularInline):
@@ -24,8 +26,62 @@ class CardSetAdmin(admin.ModelAdmin):
 
     @admin.action(description="Remove for Terms violation (wipes all copies)")
     def remove_for_violation(self, request, queryset):
-        wiped = sum(remove_set(s) for s in queryset.exclude(status=CardSet.Status.REMOVED))
-        self.message_user(request, f"Removed {queryset.count()} set(s), wiped {wiped} copies.")
+        if not request.user.is_superuser:
+            self.message_user(request, "Only superusers can remove sets.", messages.ERROR)
+            return None
+        queryset = queryset.exclude(status=CardSet.Status.DRAFT).filter(removal__isnull=True)
+        reason = request.POST.get("reason", "")
+        if request.POST.get("confirm") != "yes" or not reason.strip():
+            return TemplateResponse(
+                request,
+                "admin/cards/remove_sets.html",
+                {
+                    **self.admin_site.each_context(request),
+                    "title": "Remove sets for a Terms violation",
+                    "opts": self.model._meta,
+                    "sets": queryset,
+                    "reason": reason,
+                    "action_checkbox_name": helpers.ACTION_CHECKBOX_NAME,
+                },
+            )
+        removed = 0
+        for card_set in queryset:
+            try:
+                remove_set(card_set, reason, removed_by=request.user)
+            except RemovalError as error:
+                self.message_user(request, str(error), messages.ERROR)
+                return None
+            self.log_change(request, card_set, "Removed for a Terms violation")
+            removed += 1
+        self.message_user(
+            request,
+            f"Removed {removed} set{'s' if removed != 1 else ''}. Refunds, notices and emails "
+            "go out within a minute.",
+        )
+        return None
+
+
+@admin.register(SetRemoval)
+class SetRemovalAdmin(admin.ModelAdmin):
+    list_display = ["card_set", "removed_by", "moderator", "created_at", "processed_at"]
+    readonly_fields = [
+        "card_set",
+        "reason",
+        "removed_by",
+        "moderator",
+        "affected",
+        "created_at",
+        "processed_at",
+    ]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(Tag)

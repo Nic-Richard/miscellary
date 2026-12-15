@@ -49,7 +49,11 @@ def lock_accounts(user_ids) -> dict:
 def record_entry(
     balance: StarBalance, kind: str, units: int, *, grant=None, opening=None
 ) -> StarEntry:
-    if units < 0 and balance.units + units < 0 and kind != StarEntry.Kind.REFUND:
+    if (
+        units < 0
+        and balance.units + units < 0
+        and kind not in {StarEntry.Kind.REFUND, StarEntry.Kind.REVERSAL}
+    ):
         raise BillingError("Not enough tickets.")
     balance.units += units
     balance.save(update_fields=["units", "reward_remainder"])
@@ -286,7 +290,8 @@ def sync_supporter(user_id: UUID) -> None:
 
 
 def trade_restricted(user: User) -> bool:
-    # Collectors left owing tickets by a refund can't trade until the balance is back to zero.
+    # Collectors left owing tickets by a refund or reversed reward can't trade until the balance
+    # is back to zero.
     return StarBalance.objects.filter(user=user, units__lt=0).exists()
 
 

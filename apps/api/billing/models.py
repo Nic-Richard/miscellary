@@ -17,7 +17,7 @@ class StarBalance(models.Model):
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="star_balance"
     )
-    # Refunds of spent tickets can leave this below zero; see actions.reverse_grant.
+    # Refunds of spent tickets and reversed creator rewards can leave this below zero.
     units = models.BigIntegerField(default=0)
     reward_remainder = models.PositiveSmallIntegerField(default=0)
 
@@ -107,6 +107,8 @@ class StarEntry(models.Model):
         REWARD = "reward", "Creator reward"
         CLOSURE = "closure", "Account closed"
         REFUND = "refund", "Refunded payment"
+        SET_REFUND = "set_refund", "Removed set refund"
+        REVERSAL = "reversal", "Creator reward reversed"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)

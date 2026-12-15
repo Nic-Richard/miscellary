@@ -233,9 +233,10 @@ class Feedback(models.Model):
 
 
 class Notification(models.Model):
-    """Something another collector did to your work, or to you.
+    """Something another collector did to your work, or to you, or a platform notice
+    about your account, which has no actor.
 
-    Kinds are limited to the five things worth interrupting someone for. A set
+    Kinds are limited to the things worth interrupting someone for. A set
     being published or a pack resetting is not one of them: those belong on the
     packs page, which is read when the collector chooses to look.
     """
@@ -248,12 +249,15 @@ class Notification(models.Model):
         FOLLOW = "follow", "Followed you"
         LOUNGE_REPLY = "lounge_reply", "Replied in the Lounge"
         LOUNGE_MENTION = "lounge_mention", "Mentioned you in the Lounge"
+        SET_REMOVED = "set_removed", "Set removed by the platform"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     recipient = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications"
     )
-    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.CASCADE, related_name="+"
+    )
     kind = models.CharField(max_length=20, choices=Kind.choices)
     card_set = models.ForeignKey(
         CardSet, null=True, blank=True, on_delete=models.CASCADE, related_name="+"
@@ -270,7 +274,9 @@ class Notification(models.Model):
     lounge_reply = models.ForeignKey(
         "lounge.Reply", null=True, blank=True, on_delete=models.CASCADE, related_name="+"
     )
+    detail = models.JSONField(default=dict, blank=True)
     read_at = models.DateTimeField(null=True, blank=True)
+    emailed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

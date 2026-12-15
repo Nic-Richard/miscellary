@@ -12,7 +12,7 @@ import random
 from uuid import UUID, uuid4
 
 from django.conf import settings
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 
 from billing import actions as billing
@@ -107,6 +107,19 @@ def _pull_cards(card_set: CardSet, rng: random.Random | None = None) -> list[Car
     return pulls
 
 
+def _lock_open_set(card_set: CardSet) -> None:
+    # A share lock lets openings of one set run side by side while a platform removal, which
+    # locks the row for update, waits for them and they wait for it. Django only offers
+    # exclusive row locks.
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"SELECT status FROM {CardSet._meta.db_table} WHERE id = %s FOR SHARE", [card_set.pk]
+        )
+        row = cursor.fetchone()
+    if row is None or row[0] != CardSet.Status.PUBLISHED:
+        raise PackError("This set isn't open for packs.")
+
+
 def _open(user, card_set: CardSet, kind: str) -> PackOpening:
     opening = PackOpening.objects.create(
         user=user, card_set=card_set, kind=kind, opened_on=timezone.now().date()
@@ -122,6 +135,7 @@ def open_free_pack(user, card_set: CardSet) -> PackOpening:
         raise PackError("This set isn't open for packs.")
     try:
         with transaction.atomic():
+            _lock_open_set(card_set)
             if has_unlimited_packs(user):
                 # Clear today's slot so the unique constraint lets another one
                 # through. OwnedCard.pack_opening is SET_NULL, so the cards
@@ -142,6 +156,7 @@ def open_pack_with_points(user, card_set: CardSet) -> PackOpening:
     if not card_set.is_published:
         raise PackError("This set isn't open for packs.")
     with transaction.atomic():
+        _lock_open_set(card_set)
         points, _ = SetPoints.objects.select_for_update().get_or_create(
             user=user, card_set=card_set
         )
@@ -169,6 +184,7 @@ def open_pack_with_stars(
         raise PackError("Ticket packs are not available yet.")
     if not card_set.is_published:
         raise PackError("This set isn't open for packs.")
+    _lock_open_set(card_set)
     accounts = billing.lock_accounts([user.pk, card_set.creator_id])
     buyer = accounts[user.pk]
     if not buyer.is_active:
@@ -221,6 +237,7 @@ def open_bonus_pack(user, card_set: CardSet, request_key: UUID) -> PackOpening:
         raise PackError("Bonus packs are not available yet.")
     if not card_set.is_published:
         raise PackError("This set isn't open for packs.")
+    _lock_open_set(card_set)
     buyer = billing.lock_accounts([user.pk])[user.pk]
     if not buyer.is_active:
         raise PackError("This account is closed.")

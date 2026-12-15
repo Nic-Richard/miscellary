@@ -57,3 +57,15 @@ def send_password_reset_email(user: User) -> None:
         link=f"{settings.WEB_URL}/reset-password?uid={uid}&token={token}",
         outro="If you didn't ask for this, ignore this email and your password stays the same.",
     )
+
+
+def send_set_removed_email(user: User, set_title: str, lines: list[str], creator: bool) -> None:
+    if creator:
+        subject = f"We removed your set {set_title}"
+        intro = f"We removed {set_title} from Miscellary because it breaks the Terms of Service."
+        action, link = "Read the Terms", f"{settings.WEB_URL}/terms"
+    else:
+        subject = f"A set you collected was removed: {set_title}"
+        intro = f"We removed {set_title} from Miscellary because it broke the Terms of Service."
+        action, link = "See your notifications", f"{settings.WEB_URL}/notifications"
+    _send(user, subject=subject, intro=" ".join([intro, *lines]), action=action, link=link)

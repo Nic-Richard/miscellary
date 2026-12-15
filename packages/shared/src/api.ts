@@ -490,12 +490,26 @@ export type NotificationKind =
   | 'comment_reply'
   | 'follow'
   | 'lounge_reply'
-  | 'lounge_mention';
+  | 'lounge_mention'
+  | 'set_removed';
+
+/** What a set removal did to one collector. Only the creator is told the reason. */
+export interface SetRemovalDetail {
+  units_per_star: number;
+  creator?: boolean;
+  reason?: string;
+  copies?: number;
+  trades?: number;
+  bonus_packs?: number;
+  refunded_units?: number;
+  reversed_units?: number;
+}
 
 export interface Notification {
   id: string;
   kind: NotificationKind;
-  actor: Creator;
+  /** Null for platform notices. */
+  actor: Creator | null;
   set_slug: string | null;
   set_title: string | null;
   card_title: string | null;
@@ -509,6 +523,8 @@ export interface Notification {
   lounge_post_title: string | null;
   /** Empty when the reply has since been removed. */
   lounge_reply_body: string;
+  /** Filled for set removals, empty otherwise. */
+  detail: SetRemovalDetail | Record<string, never>;
   read: boolean;
   created_at: string;
 }

@@ -196,6 +196,24 @@ class CardSet(models.Model):
         self.save(update_fields=["status", "deleted_at"])
 
 
+class SetRemoval(models.Model):
+    """A platform removal for a Terms violation. The reason is shown to the creator."""
+
+    card_set = models.OneToOneField(CardSet, on_delete=models.CASCADE, related_name="removal")
+    reason = models.CharField(max_length=500)
+    removed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    moderator = models.CharField(max_length=100, blank=True)
+    # Copies lost and trades cancelled per collector, counted before the copies are deleted.
+    affected = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+    processed_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self) -> str:
+        return f"Removal<{self.card_set_id}>"
+
+
 class CardDefinition(models.Model):
     """The source card inside a set. Owned copies are stored separately.
 

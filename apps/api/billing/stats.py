@@ -34,7 +34,9 @@ def creator_stats(user) -> dict[str, Any]:
         return result
     since = timezone.now().astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     since -= timedelta(days=29)
-    rewards = StarEntry.objects.filter(user=user, kind=StarEntry.Kind.REWARD)
+    rewards = StarEntry.objects.filter(
+        user=user, kind=StarEntry.Kind.REWARD, opening__refunded_at__isnull=True
+    )
     opening_counts: dict[Any, Any] = {
         row["card_set_id"]: row
         for row in openings.order_by()

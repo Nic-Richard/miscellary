@@ -683,7 +683,12 @@ class NotificationsView(APIView):
             Notification.objects.filter(recipient=user)
             .exclude(actor_id__in=blocked_ids(user))
             .select_related(
-                "actor__profile", "card_set", "card", "comment", "lounge_post", "lounge_reply"
+                "actor__profile",
+                "card_set",
+                "card__card_set",
+                "comment",
+                "lounge_post",
+                "lounge_reply",
             )
         )
         paginator = NotificationPagination()

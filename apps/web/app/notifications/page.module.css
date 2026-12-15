@@ -159,6 +159,15 @@ a.link:hover {
   color: var(--faint);
   font-size: 15px;
 }
+.notes {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.4;
+}
 
 .object {
   display: block;

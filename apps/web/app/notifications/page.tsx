@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { setRemovalNotice } from '@miscellary/shared';
 import type { Notification, NotificationKind } from '@miscellary/shared';
 import PageHeader from '@/components/PageHeader';
 import { NOTICE_EVENT } from '@/components/Nav';
@@ -26,6 +27,7 @@ const MARKS: Record<NotificationKind, string> = {
     'M12 11a3.4 3.4 0 1 0 0-7 3.4 3.4 0 0 0 0 7Zm-6 9c0-3.6 2.7-5.6 6-5.6s6 2 6 5.6M18 4v5m2.5-2.5h-5',
   lounge_reply: 'M9 8 4 12l5 4M4 12h9a6 6 0 0 1 6 6',
   lounge_mention: 'M16 12a4 4 0 1 1-1.2-2.9M16 8v5a2.5 2.5 0 0 0 5 0v-1a9 9 0 1 0-3.5 7.1',
+  set_removed: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM9 9l6 6m0-6-6 6',
 };
 
 const FILLED: NotificationKind[] = ['set_like', 'card_like'];
@@ -39,6 +41,7 @@ const FILTERS: { value: 'all' | NotificationKind; label: string }[] = [
   { value: 'follow', label: 'Followers' },
   { value: 'lounge_reply', label: 'Lounge' },
   { value: 'lounge_mention', label: 'Mentions' },
+  { value: 'set_removed', label: 'Removals' },
 ];
 
 function describe(n: Notification): { text: string; href: string | null } {
@@ -54,7 +57,7 @@ function describe(n: Notification): { text: string; href: string | null } {
     case 'comment_reply':
       return { text: `replied to you on ${set}`, href: setHref };
     case 'follow':
-      return { text: 'started following you', href: `/users/${n.actor.username}` };
+      return { text: 'started following you', href: n.actor ? `/users/${n.actor.username}` : null };
     case 'lounge_reply':
       return {
         text: `replied in ${n.lounge_post_title ? `“${n.lounge_post_title}”` : 'a discussion'}`,
@@ -65,6 +68,8 @@ function describe(n: Notification): { text: string; href: string | null } {
         text: `mentioned you in ${n.lounge_post_title ? `“${n.lounge_post_title}”` : 'the Lounge'}`,
         href: n.lounge_post_id ? `/lounge/${n.lounge_post_id}` : null,
       };
+    case 'set_removed':
+      return { text: setRemovalNotice(n).text, href: null };
   }
 }
 
@@ -84,12 +89,13 @@ function Row({ notification }: { notification: Notification }) {
   const actor = notification.actor;
   const kind = notification.kind;
   const object = notification.card_image ?? notification.set_pack_image;
+  const notes = kind === 'set_removed' ? setRemovalNotice(notification).lines : [];
 
   const body = (
     <>
       <span className={styles.who} aria-hidden="true">
         <span className={styles.monogram}>
-          {(actor.display_name || actor.username)[0]?.toUpperCase()}
+          {actor ? (actor.display_name || actor.username)[0]?.toUpperCase() : 'M'}
         </span>
         <span className={`${styles.mark} ${FILLED.includes(kind) ? styles.markLike : ''}`}>
           <svg viewBox="0 0 24 24">
@@ -101,8 +107,8 @@ function Row({ notification }: { notification: Notification }) {
       <span className={styles.line}>
         <span className={styles.said}>
           <strong>
-            {actor.display_name || `@${actor.username}`}
-            <SupporterEmblem tier={actor.supporter_tier} />
+            {actor ? actor.display_name || `@${actor.username}` : 'Miscellary'}
+            {actor ? <SupporterEmblem tier={actor.supporter_tier} /> : null}
           </strong>{' '}
           {text}
         </span>
@@ -110,6 +116,13 @@ function Row({ notification }: { notification: Notification }) {
           <q className={styles.quote}>
             {notification.comment_body || notification.lounge_reply_body}
           </q>
+        ) : null}
+        {notes.length ? (
+          <ul className={styles.notes}>
+            {notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
         ) : null}
         <time className={styles.when} dateTime={notification.created_at}>
           {timeAgo(notification.created_at)}

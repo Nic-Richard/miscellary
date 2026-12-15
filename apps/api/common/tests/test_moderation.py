@@ -7,7 +7,8 @@ from uuid import uuid4
 import pytest
 
 from accounts.tests.test_lifecycle import published_set
-from cards.models import Tag, TagMergeSuggestion
+from cards.models import SetRemoval, Tag, TagMergeSuggestion
+from cards.removal import REPORT_REASONS
 from common.models import ModerationAction
 from conftest import make_user
 from packs.models import OwnedCard
@@ -93,7 +94,7 @@ def test_set_hiding_keeps_copies_and_can_be_undone(call, user):
     assert "hide" in state["actions"] and "remove" not in state["actions"]
     hidden = call(report, "hide", expectedVersion=state["version"])
     assert hidden.status_code == 200
-    assert hidden.json()["actions"] == ["reopen", "unhide"]
+    assert hidden.json()["actions"] == ["reopen", "unhide", "remove_set"]
     card_set.refresh_from_db()
     assert card_set.status == "hidden"
     assert OwnedCard.objects.filter(card__card_set=card_set).count() == 2
@@ -101,6 +102,24 @@ def test_set_hiding_keeps_copies_and_can_be_undone(call, user):
     assert restored.status_code == 200
     card_set.refresh_from_db()
     assert card_set.is_published
+
+
+def test_only_discord_administrators_can_remove_a_hidden_set(call, user):
+    card_set = published_set(user)
+    OwnedCard.objects.create(owner=make_user(), card=card_set.cards.first())
+    report = Report.objects.create(reporter=make_user(), card_set=card_set, reason="stolen")
+    state = call(report).json()
+    hidden = call(report, "hide", expectedVersion=state["version"]).json()
+    assert REPORT_REASONS["stolen"] in hidden["confirmations"]["remove_set"]
+    refused = call(report, "remove_set", expectedVersion=hidden["version"])
+    assert refused.status_code == 403
+    admin = {**ACTOR, "permissions": str(1 << 3)}
+    removed = call(report, "remove_set", expectedVersion=hidden["version"], actor=admin)
+    assert removed.status_code == 200
+    assert removed.json()["actions"] == ["reopen"]
+    removal = SetRemoval.objects.get(card_set=card_set)
+    assert (removal.reason, removal.moderator) == (REPORT_REASONS["stolen"], "Moderator")
+    assert not OwnedCard.objects.filter(card__card_set=card_set).exists()
 
 
 def test_comment_removal_tombstones_only_the_reported_item(call, user):

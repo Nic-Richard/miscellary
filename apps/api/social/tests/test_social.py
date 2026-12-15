@@ -180,9 +180,9 @@ def test_platform_removal_wipes_copies_and_cancels_trades(user, published):
     b = OwnedCard.objects.create(owner=bob, card=cards[1])
     offer = trades.create_offer(alice, bob, [a.id], [b.id])
 
-    wiped = remove_set(published)
+    removal = remove_set(published, "It breaks the Terms of Service.")
 
-    assert wiped == 2
+    assert removal.affected["copies"] == {str(alice.pk): 1, str(bob.pk): 1}
     assert OwnedCard.objects.count() == 0
     published.refresh_from_db()
     assert published.status == "removed"

@@ -7,7 +7,7 @@ export default function TermsPage() {
   return (
     <article className={styles.page}>
       <h1>Terms of use</h1>
-      <p className={styles.updated}>Effective October 18, 2026</p>
+      <p className={styles.updated}>Effective December 14, 2026</p>
       <p>Miscellary is operated by Nic Richard in New Brunswick, Canada.</p>
 
       <section>
@@ -112,8 +112,11 @@ export default function TermsPage() {
           charged back, the tickets or membership month it paid for are taken back, even if they
           were already spent, so your ticket balance can go below zero. While it is below zero you
           can’t trade until new tickets bring it back up. Cards you already own are not taken back.
-          Contact <a href="mailto:support@miscellary.com">support@miscellary.com</a> with any
-          problem with a purchase.
+          If we remove a set for breaking these terms, collectors get back the tickets they spent on
+          its packs, and the tickets it earned its creator are taken back, even if already spent. A
+          creator’s balance can then go below zero, with the same limits as above. Contact{' '}
+          <a href="mailto:support@miscellary.com">support@miscellary.com</a> with any problem with a
+          purchase.
         </p>
       </section>
 

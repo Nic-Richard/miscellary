@@ -13,7 +13,8 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from cards import tag_review
-from cards.models import CardSet, TagMergeSuggestion
+from cards.models import CardSet, SetRemoval, TagMergeSuggestion
+from cards.removal import REPORT_REASONS, remove_set
 from social.models import Feedback, Report
 
 from .models import ModerationAction
@@ -63,6 +64,7 @@ def parse_action(raw: bytes, headers) -> dict:
             "remove",
             "hide",
             "unhide",
+            "remove_set",
             "reopen",
             "ban",
             "unban",
@@ -86,6 +88,8 @@ def parse_action(raw: bytes, headers) -> dict:
         permitted = 0
     if not permitted or not re.fullmatch(r"\d{1,20}", str(actor.get("id", ""))):
         raise ActionError("Moderator permission is required", 403)
+    if data["action"] == "remove_set" and not int(permissions) & (1 << 3):
+        raise ActionError("Only Discord administrators can remove sets", 403)
     if not isinstance(actor.get("name"), str) or len(actor["name"]) > 100:
         raise ActionError("Invalid moderator identity", 400)
     if data["action"] != "inspect" and not isinstance(data.get("expectedVersion"), str):
@@ -140,10 +144,22 @@ def _state(target, kind: str) -> dict:
                 "Copies are kept and can't be traded while hidden. This can be undone."
             )
             confirmations["unhide"] = f"Publish {card_set.title} again for everyone."
+            confirmations["remove_set"] = (
+                f"Remove {card_set.title} for a Terms violation. The creator is told: "
+                f'"{REPORT_REASONS[target.reason]}" Every copy leaves every collection, '
+                "collectors get back the tickets they spent on it and the creator loses what it "
+                "earned them. Everyone involved is told in the app and by email. "
+                "This can't be undone."
+            )
             if card_set.is_published:
                 actions.append("hide")
             elif card_set.status == CardSet.Status.HIDDEN:
                 actions.append("unhide")
+            if (
+                card_set.status != CardSet.Status.DRAFT
+                and not SetRemoval.objects.filter(card_set=card_set).exists()
+            ):
+                actions.append("remove_set")
         elif removable:
             references.append(str(removable.author_id))
             fingerprint = str(removable.deleted_at)
@@ -175,7 +191,10 @@ def _state(target, kind: str) -> dict:
         "summary": summary[:1500],
         "actions": actions
         if status == "open"
-        else ["reopen", *[a for a in actions if a in {"ban", "unban", "hide", "unhide"}]],
+        else [
+            "reopen",
+            *[a for a in actions if a in {"ban", "unban", "hide", "unhide", "remove_set"}],
+        ],
         "confirmations": confirmations,
         "confirmation": confirmation,
         "references": references,
@@ -306,6 +325,12 @@ def moderate(data: dict) -> dict:
             CardSet.Status.HIDDEN if data["action"] == "hide" else CardSet.Status.PUBLISHED
         )
         card_set.save(update_fields=["status"])
+    if data["action"] == "remove_set":
+        assert isinstance(target, Report)
+        card_set = target.card_set or (target.card.card_set if target.card else None)
+        assert card_set is not None
+        remove_set(card_set, REPORT_REASONS[target.reason], moderator=data["actor"]["name"])
+        card_set.refresh_from_db()
     if data["action"] == "remove":
         assert isinstance(target, Report)
         item = target.comment or target.lounge_post or target.lounge_reply
@@ -333,6 +358,7 @@ def moderate(data: dict) -> dict:
         "remove": "Reported content removed and report resolved",
         "hide": "Set hidden; report resolved",
         "unhide": "Set published again",
+        "remove_set": "Set removed; refunds, notices and emails go out within a minute",
         "ban": "User banned; report resolved",
         "unban": "User unbanned; report resolved",
         "reopen": "Report reopened",

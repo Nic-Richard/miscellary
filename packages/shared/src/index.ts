@@ -19,6 +19,7 @@ export * from './collection';
 export * from './collectionRequests';
 export * from './themes';
 export * from './membership';
+export * from './notices';
 export * from './lounge';
 export * from './time';
 export * from './blocks';

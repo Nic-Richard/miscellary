@@ -1,3 +1,4 @@
+import { setRemovalNotice } from '@miscellary/shared';
 import type { Notification } from '@miscellary/shared';
 import Feather from '@expo/vector-icons/Feather';
 import { router, Stack, useFocusEffect } from 'expo-router';
@@ -18,6 +19,7 @@ const ICONS: Record<Notification['kind'], React.ComponentProps<typeof Feather>['
   follow: 'user-plus',
   lounge_reply: 'corner-down-right',
   lounge_mention: 'at-sign',
+  set_removed: 'alert-octagon',
 };
 
 function when(iso: string): string {
@@ -52,12 +54,15 @@ function describe(n: Notification): { text: string; go: (() => void) | null } {
       return { text: `commented on ${set}`, go: toSet };
     case 'comment_reply':
       return { text: `replied to you on ${set}`, go: toSet };
-    case 'follow':
+    case 'follow': {
+      const username = n.actor?.username;
       return {
         text: 'started following you',
-        go: () =>
-          router.push({ pathname: '/users/[username]', params: { username: n.actor.username } }),
+        go: username
+          ? () => router.push({ pathname: '/users/[username]', params: { username } })
+          : null,
       };
+    }
     case 'lounge_reply':
     case 'lounge_mention': {
       const where = n.lounge_post_title ? `“${n.lounge_post_title}”` : null;
@@ -70,6 +75,8 @@ function describe(n: Notification): { text: string; go: (() => void) | null } {
         go: id ? () => router.push(`/lounge/${id}`) : null,
       };
     }
+    case 'set_removed':
+      return { text: setRemovalNotice(n).text, go: null };
   }
 }
 
@@ -80,6 +87,7 @@ function Row({ notification, last }: { notification: Notification; last: boolean
   const actor = notification.actor;
   const object = notification.card_image ?? notification.set_pack_image;
   const quote = notification.comment_body || notification.lounge_reply_body;
+  const notes = notification.kind === 'set_removed' ? setRemovalNotice(notification).lines : [];
 
   return (
     <Pressable
@@ -93,17 +101,17 @@ function Row({ notification, last }: { notification: Notification; last: boolean
       ]}
     >
       <View style={styles.who}>
-        <Avatar person={{ ...actor, deleted: false }} size={36} />
+        <Avatar person={actor ? { ...actor, deleted: false } : null} size={36} />
         <View style={styles.kind}>
           <Feather name={ICONS[notification.kind]} size={10} color={colors.accentText} />
         </View>
       </View>
       <View style={styles.line}>
         <Text style={[styles.text, !notification.read && styles.textUnread]}>
-          <Text style={styles.actor}>{actor.display_name || `@${actor.username}`}</Text>
-          {actor.supporter_tier ? (
-            <SupporterEmblem tier={actor.supporter_tier} size={13} />
-          ) : null}{' '}
+          <Text style={styles.actor}>
+            {actor ? actor.display_name || `@${actor.username}` : 'Miscellary'}
+          </Text>
+          {actor?.supporter_tier ? <SupporterEmblem tier={actor.supporter_tier} size={13} /> : null}{' '}
           {text}
         </Text>
         {quote ? (
@@ -111,6 +119,11 @@ function Row({ notification, last }: { notification: Notification; last: boolean
             “{quote}”
           </Text>
         ) : null}
+        {notes.map((note) => (
+          <Text key={note} style={styles.note}>
+            {note}
+          </Text>
+        ))}
         <View style={styles.whenRow}>
           {!notification.read && <View accessibilityLabel="Unread" accessible style={styles.dot} />}
           <Text style={styles.when}>{when(notification.created_at)}</Text>
@@ -130,7 +143,7 @@ function Row({ notification, last }: { notification: Notification; last: boolean
   );
 }
 
-type Filter = 'all' | 'likes' | 'comments' | 'lounge' | 'follow';
+type Filter = 'all' | 'likes' | 'comments' | 'lounge' | 'follow' | 'removals';
 
 const FILTERS: { value: Filter; label: string; kinds: Notification['kind'][] }[] = [
   { value: 'all', label: 'All', kinds: [] },
@@ -138,6 +151,7 @@ const FILTERS: { value: Filter; label: string; kinds: Notification['kind'][] }[]
   { value: 'comments', label: 'Comments', kinds: ['set_comment', 'comment_reply'] },
   { value: 'lounge', label: 'Lounge', kinds: ['lounge_reply', 'lounge_mention'] },
   { value: 'follow', label: 'Followers', kinds: ['follow'] },
+  { value: 'removals', label: 'Removals', kinds: ['set_removed'] },
 ];
 
 function matches(filter: Filter, n: Notification) {
@@ -341,6 +355,7 @@ const useStyles = createThemedStyles((colors) => ({
   text: { color: colors.muted, fontFamily: fonts.body, fontSize: 15, lineHeight: 20 },
   textUnread: { color: colors.text },
   quote: { color: colors.muted, fontFamily: fonts.body, fontSize: 14, fontStyle: 'italic' },
+  note: { color: colors.muted, fontFamily: fonts.body, fontSize: 14, lineHeight: 19 },
   whenRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.accent },
   when: { color: colors.faint, fontFamily: fonts.body, fontSize: 13 },

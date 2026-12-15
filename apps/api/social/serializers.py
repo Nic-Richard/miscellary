@@ -2,6 +2,7 @@ from rest_framework import serializers
 
 from cards.rendering import render_url
 from cards.serializers import CardSerializer, CardSetSerializer, CreatorSerializer
+from common.monetization import CREDIT_UNITS_PER_CREDIT
 from packs.serializers import OwnedCardSerializer
 
 from .models import (
@@ -167,7 +168,7 @@ class NotificationSerializer(serializers.ModelSerializer):
     request: who did it, and the title and slug of what they did it to."""
 
     actor = CreatorSerializer(read_only=True)
-    set_slug = serializers.CharField(source="card_set.slug", default=None, read_only=True)
+    set_slug = serializers.SerializerMethodField()
     set_title = serializers.CharField(source="card_set.title", default=None, read_only=True)
     card_title = serializers.CharField(source="card.title", default=None, read_only=True)
     comment_body = serializers.SerializerMethodField()
@@ -179,6 +180,7 @@ class NotificationSerializer(serializers.ModelSerializer):
         source="lounge_post.title", default=None, read_only=True
     )
     lounge_reply_body = serializers.SerializerMethodField()
+    detail = serializers.SerializerMethodField()
 
     class Meta:
         model = Notification
@@ -195,20 +197,40 @@ class NotificationSerializer(serializers.ModelSerializer):
             "lounge_post_id",
             "lounge_post_title",
             "lounge_reply_body",
+            "detail",
             "read",
             "created_at",
         ]
         read_only_fields = fields
 
+    def get_detail(self, obj: Notification) -> dict:
+        if obj.kind != Notification.Kind.SET_REMOVED:
+            return {}
+        return {**obj.detail, "units_per_star": CREDIT_UNITS_PER_CREDIT}
+
+    def get_set_slug(self, obj: Notification) -> str | None:
+        card_set = obj.card_set
+        if card_set is None or card_set.status == card_set.Status.REMOVED:
+            return None
+        return card_set.slug
+
     def get_card_image(self, obj: Notification) -> str | None:
         card = obj.card
-        if card is None or not card.render_front_thumbnail_key:
+        if (
+            card is None
+            or card.card_set.status == card.card_set.Status.REMOVED
+            or not card.render_front_thumbnail_key
+        ):
             return None
         return render_url(card.render_front_thumbnail_key)
 
     def get_set_pack_image(self, obj: Notification) -> str | None:
         card_set = obj.card_set
-        if card_set is None or not card_set.render_pack_key:
+        if (
+            card_set is None
+            or card_set.status == card_set.Status.REMOVED
+            or not card_set.render_pack_key
+        ):
             return None
         return render_url(card_set.render_pack_key)
 
