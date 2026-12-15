@@ -4,7 +4,7 @@ import { router, usePathname } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import type { AccountStatus } from '@miscellary/shared';
-import { getTheme } from '@miscellary/shared';
+import { getTheme, starAmount } from '@miscellary/shared';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { onStatusChange, useMembership } from '@/lib/membership';
@@ -68,7 +68,9 @@ export default function StatusPill() {
       <Pressable
         accessibilityRole="link"
         accessibilityLabel={
-          status.tickets < 0 ? `${-status.tickets} tickets owed` : `${status.tickets} tickets`
+          status.tickets < 0
+            ? `${starAmount(-status.tickets, 1)} tickets owed`
+            : `${starAmount(status.tickets, 1)} tickets`
         }
         hitSlop={4}
         onPress={() => router.push('/membership')}
@@ -84,7 +86,7 @@ export default function StatusPill() {
           />
         </Svg>
         <Text style={[styles.count, status.tickets < 0 && { color: colors.danger }]}>
-          {status.tickets}
+          {starAmount(status.tickets, 1)}
         </Text>
       </Pressable>
       {status.free_packs > 0 &&

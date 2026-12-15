@@ -12,7 +12,7 @@ from cards.removal import REPORT_REASONS
 from common.models import ModerationAction
 from conftest import make_user
 from packs.models import OwnedCard
-from social.models import Comment, Feedback, Report
+from social.models import Comment, Feedback, Notification, Report
 
 pytestmark = pytest.mark.django_db
 SECRET = "m" * 40
@@ -102,6 +102,18 @@ def test_set_hiding_keeps_copies_and_can_be_undone(call, user):
     assert restored.status_code == 200
     card_set.refresh_from_db()
     assert card_set.is_published
+
+
+def test_creator_is_told_when_a_set_is_hidden_and_restored(call, user):
+    card_set = published_set(user)
+    report = Report.objects.create(reporter=make_user(), card_set=card_set, reason="spam")
+    hidden = call(report, "hide", expectedVersion=call(report).json()["version"]).json()
+    notice = Notification.objects.get(recipient=user, kind="set_review")
+    assert notice.actor is None and notice.detail == {"hidden": True}
+    reopened = call(report, "reopen", expectedVersion=hidden["version"]).json()
+    call(report, "unhide", expectedVersion=reopened["version"])
+    notice = Notification.objects.get(recipient=user, kind="set_review")
+    assert notice.detail == {"hidden": False}
 
 
 def test_only_discord_administrators_can_remove_a_hidden_set(call, user):

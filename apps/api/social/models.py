@@ -250,6 +250,7 @@ class Notification(models.Model):
         LOUNGE_REPLY = "lounge_reply", "Replied in the Lounge"
         LOUNGE_MENTION = "lounge_mention", "Mentioned you in the Lounge"
         SET_REMOVED = "set_removed", "Set removed by the platform"
+        SET_REVIEW = "set_review", "Set hidden for review, or restored"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     recipient = models.ForeignKey(

@@ -35,6 +35,20 @@ def notify(recipient, actor, kind: str, **target) -> Notification | None:
         return None
 
 
+def notify_creator(card_set, kind: str, detail: dict) -> None:
+    """A platform notice about a creator's own set, replacing any unread one of the same kind."""
+    Notification.objects.filter(
+        recipient_id=card_set.creator_id,
+        actor__isnull=True,
+        kind=kind,
+        card_set=card_set,
+        read_at__isnull=True,
+    ).delete()
+    Notification.objects.create(
+        recipient_id=card_set.creator_id, kind=kind, card_set=card_set, detail=detail
+    )
+
+
 def withdraw(recipient, actor, kind: str, **target) -> None:
     if recipient is None or actor is None:
         return

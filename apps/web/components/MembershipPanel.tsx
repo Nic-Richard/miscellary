@@ -378,8 +378,9 @@ export default function MembershipPanel() {
         </div>
         {membership.star_units < 0 && (
           <p className={styles.notice} role="status">
-            A refunded purchase took back tickets you&rsquo;d already spent. Trading is paused until
-            your balance is back to zero. Your cards stay yours.
+            Tickets you&rsquo;d already spent were taken back, by a refunded purchase or a removed
+            set&rsquo;s reward. Trading and spending tickets are paused until your balance is back
+            to zero. Your cards stay yours.
           </p>
         )}
         {canBuy ? (

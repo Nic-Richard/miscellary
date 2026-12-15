@@ -215,6 +215,7 @@ export interface AccountStatus {
   unread: number;
   free_packs: number;
   offers: number;
+  /** Exact, including fractions; negative while tickets are owed. */
   tickets: number;
   supporter_tier: SupporterTier | null;
   ring_style: string | null;
@@ -491,7 +492,8 @@ export type NotificationKind =
   | 'follow'
   | 'lounge_reply'
   | 'lounge_mention'
-  | 'set_removed';
+  | 'set_removed'
+  | 'set_review';
 
 /** What a set removal did to one collector. Only the creator is told the reason. */
 export interface SetRemovalDetail {
@@ -523,8 +525,8 @@ export interface Notification {
   lounge_post_title: string | null;
   /** Empty when the reply has since been removed. */
   lounge_reply_body: string;
-  /** Filled for set removals, empty otherwise. */
-  detail: SetRemovalDetail | Record<string, never>;
+  /** Filled for set removals and reviews, empty otherwise. */
+  detail: SetRemovalDetail | { hidden: boolean } | Record<string, never>;
   read: boolean;
   created_at: string;
 }

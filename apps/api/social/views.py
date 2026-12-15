@@ -833,7 +833,7 @@ class StatusView(APIView):
                 "offers": TradeOffer.objects.filter(
                     recipient=user, status=TradeOffer.Status.PENDING
                 ).count(),
-                "tickets": units // CREDIT_UNITS_PER_CREDIT,
+                "tickets": round(units / CREDIT_UNITS_PER_CREDIT, 3),
                 "supporter_tier": supporter.tier,
                 "ring_style": supporter.ring,
             }

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { starAmount } from '@miscellary/shared';
 import type { AccountStatus } from '@miscellary/shared';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -89,7 +90,7 @@ export default function StatusBar() {
           className={`${styles.chip} ${styles.tickets} ${status.tickets < 0 ? styles.owed : ''}`}
         >
           <Icon name="ticket" />
-          <b>{status.tickets}</b>
+          <b>{starAmount(Math.abs(status.tickets), 1)}</b>
           <small>{status.tickets < 0 ? 'owed' : status.tickets === 1 ? 'ticket' : 'tickets'}</small>
         </Link>
         {status.free_packs > 0 && (

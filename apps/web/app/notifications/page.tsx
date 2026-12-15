@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
-import { setRemovalNotice } from '@miscellary/shared';
+import { setRemovalNotice, setReviewNotice } from '@miscellary/shared';
 import type { Notification, NotificationKind } from '@miscellary/shared';
 import PageHeader from '@/components/PageHeader';
 import { NOTICE_EVENT } from '@/components/Nav';
@@ -28,6 +28,8 @@ const MARKS: Record<NotificationKind, string> = {
   lounge_reply: 'M9 8 4 12l5 4M4 12h9a6 6 0 0 1 6 6',
   lounge_mention: 'M16 12a4 4 0 1 1-1.2-2.9M16 8v5a2.5 2.5 0 0 0 5 0v-1a9 9 0 1 0-3.5 7.1',
   set_removed: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM9 9l6 6m0-6-6 6',
+  set_review:
+    'M3 12s3.5-6.5 9-6.5 9 6.5 9 6.5-3.5 6.5-9 6.5S3 12 3 12Zm9 2.6a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2Z',
 };
 
 const FILLED: NotificationKind[] = ['set_like', 'card_like'];
@@ -42,6 +44,7 @@ const FILTERS: { value: 'all' | NotificationKind; label: string }[] = [
   { value: 'lounge_reply', label: 'Lounge' },
   { value: 'lounge_mention', label: 'Mentions' },
   { value: 'set_removed', label: 'Removals' },
+  { value: 'set_review', label: 'Reviews' },
 ];
 
 function describe(n: Notification): { text: string; href: string | null } {
@@ -70,6 +73,11 @@ function describe(n: Notification): { text: string; href: string | null } {
       };
     case 'set_removed':
       return { text: setRemovalNotice(n).text, href: null };
+    case 'set_review':
+      return {
+        text: setReviewNotice(n),
+        href: (n.detail as { hidden?: boolean }).hidden ? null : setHref,
+      };
   }
 }
 

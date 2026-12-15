@@ -343,8 +343,9 @@ export default function MembershipPanel() {
         </View>
         {membership.star_units < 0 && (
           <Text style={styles.notice}>
-            A refunded purchase took back tickets you’d already spent. Trading is paused until your
-            balance is back to zero. Your cards stay yours.
+            Tickets you’d already spent were taken back, by a refunded purchase or a removed set’s
+            reward. Trading and spending tickets are paused until your balance is back to zero. Your
+            cards stay yours.
           </Text>
         )}
         <Muted>
