@@ -10,8 +10,7 @@ import SupporterEmblem from '@/components/SupporterEmblem';
 import SupporterPrompt from '@/components/SupporterPrompt';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { userSummary } from '@/lib/lounge';
-import { setFollow } from '@/lib/social';
+import { followState, useSync } from '@/lib/sync';
 import ui from '@/components/ui.module.css';
 import type { LoungeView } from './LoungeShell';
 import styles from './Lounge.module.css';
@@ -89,9 +88,11 @@ function TopList({
   title: string;
 }) {
   const [rows, setRows] = useState<LoungePost[] | null>(null);
+  const sync = useSync();
 
   useEffect(() => {
     const controller = new AbortController();
+    const stamp = sync.stamp();
     const params = new URLSearchParams({ sort: 'top', window });
     if (topic) params.set('topic', topic);
     setRows(null);
@@ -99,13 +100,15 @@ function TopList({
       signal: controller.signal,
     })
       .then((data) => {
-        if (!controller.signal.aborted) setRows(data.results);
+        if (controller.signal.aborted) return;
+        sync.seenVotes('post', data.results, stamp);
+        setRows(data.results);
       })
       .catch(() => {
         if (!controller.signal.aborted) setRows([]);
       });
     return () => controller.abort();
-  }, [topic, window]);
+  }, [topic, window, sync]);
 
   const shown = (rows ?? []).filter((row) => row.id !== exclude).slice(0, TOP_COUNT);
   return (
@@ -120,7 +123,7 @@ function TopList({
           {shown.map((row) => (
             <li key={row.id}>
               <Link href={`/lounge/${row.id}`}>
-                <b>{row.score}</b>
+                <b>{sync.vote('post', row).score}</b>
                 <span className={styles.topText}>
                   <span className={styles.topTitle}>{row.title}</span>
                   <small>
@@ -168,39 +171,25 @@ function MiniFan({ cards }: { cards: LoungePost['cards'] }) {
 
 function AuthorCard({ username }: { username: string }) {
   const { user } = useAuth();
-  const [person, setPerson] = useState<UserSummary | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [summary, setSummary] = useState<UserSummary | null>(null);
+  const sync = useSync();
 
   useEffect(() => {
     let live = true;
-    setPerson(null);
-    void userSummary(username)
+    setSummary(null);
+    void sync
+      .summary(username)
       .then((summary) => {
-        if (live) setPerson(summary);
+        if (live) setSummary(summary);
       })
       .catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [username]);
+  }, [username, sync]);
 
-  if (!person) return <section className={`${styles.railBox} ${styles.authorLoading}`} />;
-
-  async function follow() {
-    if (!person || busy) return;
-    setBusy(true);
-    try {
-      const result = await setFollow(person.username, !person.is_following);
-      setPerson({
-        ...person,
-        is_following: result.following,
-        follower_count: result.follower_count,
-      });
-      void userSummary(person.username, true);
-    } finally {
-      setBusy(false);
-    }
-  }
+  if (!summary) return <section className={`${styles.railBox} ${styles.authorLoading}`} />;
+  const person = { ...summary, ...sync.person(summary.username, followState(summary), 'rail') };
 
   const featured = person.featured_card;
   const months = person.supporter_tier ? person.supporter_months : 0;
@@ -263,19 +252,25 @@ function AuthorCard({ username }: { username: string }) {
           </span>
         </p>
       </div>
-      {user && !person.is_me && !person.is_blocked && (
+      {user && !person.is_me && !person.blocked && (
         <div className={styles.authorActions}>
           <button
             type="button"
-            className={person.is_following ? ui.btnOutline : ui.btnPrimary}
-            disabled={busy}
-            onClick={() => void follow()}
+            className={person.following ? ui.btnOutline : ui.btnPrimary}
+            onClick={() =>
+              sync.follow(person.username, followState(summary), !person.following, 'rail')
+            }
           >
-            {person.is_following ? 'Following' : 'Follow'}
+            {person.following ? 'Following' : 'Follow'}
           </button>
           <Link href={`/trades/new?with=${person.username}`} className={ui.btnOutline}>
             Offer a trade
           </Link>
+          {person.error && (
+            <p role="alert" className={ui.error}>
+              {person.error}
+            </p>
+          )}
         </div>
       )}
     </section>

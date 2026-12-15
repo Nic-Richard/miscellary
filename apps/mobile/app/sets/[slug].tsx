@@ -11,6 +11,7 @@ import {
 import type {
   Card,
   CardSetDetail,
+  FollowState,
   OwnedCard,
   PackOpening,
   PackStatus,
@@ -39,6 +40,7 @@ import ReportSheet from '@/components/ReportSheet';
 import ShareButton from '@/components/ShareButton';
 import TagChips from '@/components/TagChips';
 import { useAuth } from '@/lib/auth';
+import { followState, useSync } from '@/lib/sync';
 import { CONTINUE_PARAM, loginRoute } from '@/lib/returnTo';
 import {
   getMyPacks,
@@ -53,7 +55,6 @@ import {
   openPack,
   recycleCard,
   recycleDuplicates,
-  setFollow,
 } from '@/lib/endpoints';
 import { readPublicCache, writePublicCache } from '@/lib/publicCache';
 import { fonts, useColors, createThemedStyles } from '@/lib/theme';
@@ -82,7 +83,7 @@ export default function BinderScreen() {
   const { width: viewportWidth } = useWindowDimensions();
   const { user, loading } = useAuth();
   const [reporting, setReporting] = useState(false);
-  const [creatorFollowing, setCreatorFollowing] = useState<boolean | null>(null);
+  const [creatorState, setCreatorState] = useState<FollowState | null>(null);
   const [set, setSet] = useState<CardSetDetail | null>(null);
   const [status, setStatus] = useState<PackStatus | null>(null);
   const [opening, setOpening] = useState<PackOpening | null>(null);
@@ -325,25 +326,25 @@ export default function BinderScreen() {
   const creatorName = set?.creator.username ?? '';
   const creatorIsMe = user?.profile.username === creatorName;
   const creatorGone = set?.creator.deleted ?? true;
+  const sync = useSync();
+  const creator = creatorState ? sync.person(creatorName, creatorState, 'set') : null;
+  const creatorFollowing = creator ? creator.following : null;
   useEffect(() => {
     if (!user || !creatorName || creatorIsMe || creatorGone) {
-      setCreatorFollowing(null);
+      setCreatorState(null);
       return;
     }
+    const stamp = sync.stamp();
     getProfile(creatorName)
-      .then((profile) => setCreatorFollowing(profile.is_following))
-      .catch(() => setCreatorFollowing(null));
-  }, [user, creatorName, creatorIsMe, creatorGone]);
+      .then((profile) => {
+        sync.seenPerson(creatorName, followState(profile), stamp);
+        setCreatorState(followState(profile));
+      })
+      .catch(() => setCreatorState(null));
+  }, [user, creatorName, creatorIsMe, creatorGone, sync]);
 
-  async function changeCreatorFollow(next: boolean) {
-    setCreatorFollowing(next);
-    try {
-      const result = await setFollow(creatorName, next);
-      setCreatorFollowing(result.following);
-    } catch (e) {
-      setCreatorFollowing(!next);
-      setError(e instanceof Error ? e.message : 'Could not update follow.');
-    }
+  function changeCreatorFollow(next: boolean) {
+    if (creatorState) sync.follow(creatorName, creatorState, next, 'set');
   }
 
   // No hover on a phone, so unfollowing asks first instead of revealing an x.
@@ -354,12 +355,12 @@ export default function BinderScreen() {
       return;
     }
     if (!creatorFollowing) {
-      void changeCreatorFollow(true);
+      changeCreatorFollow(true);
       return;
     }
     Alert.alert(`Unfollow @${creatorName}?`, undefined, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Unfollow', style: 'destructive', onPress: () => void changeCreatorFollow(false) },
+      { text: 'Unfollow', style: 'destructive', onPress: () => changeCreatorFollow(false) },
     ]);
   }
 
@@ -662,7 +663,7 @@ export default function BinderScreen() {
               {bulkGain ? <PointGain key={bulkGain.key} amount={bulkGain.amount} /> : null}
             </View>
           ) : null}
-          <ErrorText>{error}</ErrorText>
+          <ErrorText>{error ?? creator?.error ?? null}</ErrorText>
         </Panel>
       ) : null}
 

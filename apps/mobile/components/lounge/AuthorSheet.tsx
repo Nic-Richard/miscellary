@@ -10,24 +10,21 @@ import StatRows from '@/components/StatRows';
 import SupporterEmblem from '@/components/SupporterEmblem';
 import { Button, ErrorText, Loading } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
-import { setFollow } from '@/lib/endpoints';
-import { userSummary } from '@/lib/lounge';
+import { followState, useSync } from '@/lib/sync';
 import { createThemedStyles, fonts } from '@/lib/theme';
 
 /** A collector at a glance from a Lounge post, like the website's hover card. */
 export default function AuthorSheet({
   username,
   onClose,
-  onFollowChange,
 }: {
   username: string | null;
   onClose: () => void;
-  onFollowChange?: (summary: UserSummary) => void;
 }) {
   const styles = useStyles();
   const { user } = useAuth();
+  const sync = useSync();
   const [summary, setSummary] = useState<UserSummary | null>(null);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -35,7 +32,8 @@ export default function AuthorSheet({
     setError(null);
     if (!username) return;
     let active = true;
-    userSummary(username)
+    sync
+      .summary(username)
       .then((next) => active && setSummary(next))
       .catch(() => active && setError('This profile could not load.'));
     return () => {
@@ -43,26 +41,7 @@ export default function AuthorSheet({
     };
   }, [username]);
 
-  async function follow() {
-    if (!summary || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const result = await setFollow(summary.username, !summary.is_following);
-      const next = {
-        ...summary,
-        is_following: result.following,
-        follower_count: result.follower_count,
-      };
-      setSummary(next);
-      onFollowChange?.(next);
-      void userSummary(summary.username, true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not follow that collector.');
-    } finally {
-      setBusy(false);
-    }
-  }
+  const person = summary ? sync.person(summary.username, followState(summary), 'sheet') : null;
 
   function go(path: Parameters<typeof router.push>[0]) {
     onClose();
@@ -70,7 +49,7 @@ export default function AuthorSheet({
   }
 
   const featured = summary?.featured_card;
-  const other = Boolean(user && summary && !summary.is_me && !summary.is_blocked);
+  const other = Boolean(user && summary && !summary.is_me && !person?.blocked);
   return (
     <Sheet
       visible={username !== null}
@@ -148,20 +127,25 @@ export default function AuthorSheet({
           <View style={styles.stats}>
             <StatRows
               stats={[
-                { icon: 'followers', value: summary.follower_count, label: 'Followers' },
+                {
+                  icon: 'followers',
+                  value: person?.follower_count ?? summary.follower_count,
+                  label: 'Followers',
+                },
                 { icon: 'sets', value: summary.set_count, label: 'Sets created' },
                 { icon: 'cards', value: summary.card_count, label: 'Cards collected' },
               ]}
             />
           </View>
-          {other && (
+          {other && person && (
             <View style={styles.actions}>
               <Button
-                title={summary.is_following ? 'Following' : 'Follow'}
-                kind={summary.is_following ? 'secondary' : 'primary'}
+                title={person.following ? 'Following' : 'Follow'}
+                kind={person.following ? 'secondary' : 'primary'}
                 style={styles.wide}
-                disabled={busy}
-                onPress={() => void follow()}
+                onPress={() =>
+                  sync.follow(summary.username, followState(summary), !person.following, 'sheet')
+                }
               />
               <Button
                 title="Offer a trade"
@@ -171,7 +155,7 @@ export default function AuthorSheet({
               />
             </View>
           )}
-          <ErrorText>{error}</ErrorText>
+          <ErrorText>{person?.error ?? null}</ErrorText>
         </>
       )}
     </Sheet>

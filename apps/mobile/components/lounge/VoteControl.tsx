@@ -1,64 +1,45 @@
-import { useState } from 'react';
 import { router } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
-import type { Vote } from '@miscellary/shared';
+import type { VoteKind, VoteState } from '@miscellary/shared';
 import { useAuth } from '@/lib/auth';
+import { useSync } from '@/lib/sync';
 import { createThemedStyles, fonts, useColors } from '@/lib/theme';
 
 export default function VoteControl({
-  score,
-  vote,
+  kind,
+  item,
   label,
-  onVote,
   compact = false,
 }: {
-  score: number;
-  vote: Vote;
+  kind: VoteKind;
+  item: { id: string } & VoteState;
   label: string;
-  onVote: (value: Vote) => Promise<{ score: number; my_vote: Vote }>;
   compact?: boolean;
 }) {
   const colors = useColors();
   const styles = useStyles();
   const { user } = useAuth();
-  const [state, setState] = useState({ score, vote });
-  const [synced, setSynced] = useState({ score, vote });
-  const [busy, setBusy] = useState(false);
-  if (synced.score !== score || synced.vote !== vote) {
-    setSynced({ score, vote });
-    setState({ score, vote });
-  }
+  const sync = useSync();
+  const state = sync.vote(kind, item);
 
-  async function cast(value: 1 | -1) {
+  function cast(value: 1 | -1) {
     if (!user) {
       router.push('/login');
       return;
     }
-    if (busy) return;
-    const next: Vote = state.vote === value ? 0 : value;
-    const before = state;
-    setState({ score: state.score - state.vote + next, vote: next });
-    setBusy(true);
-    try {
-      const result = await onVote(next);
-      setState({ score: result.score, vote: result.my_vote });
-    } catch {
-      setState(before);
-    } finally {
-      setBusy(false);
-    }
+    sync.castVote(kind, item, state.my_vote === value ? 0 : value);
   }
 
   const arrow = (value: 1 | -1) => {
-    const on = state.vote === value;
+    const on = state.my_vote === value;
     return (
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={value === 1 ? 'Upvote' : 'Downvote'}
         accessibilityState={{ selected: on }}
         hitSlop={6}
-        onPress={() => void cast(value)}
+        onPress={() => cast(value)}
         style={({ pressed }) => [
           styles.arrow,
           compact && styles.arrowCompact,

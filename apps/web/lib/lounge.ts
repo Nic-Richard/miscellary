@@ -1,24 +1,5 @@
-import type {
-  LoungePost,
-  LoungeReply,
-  LoungeTopic,
-  SavedFolder,
-  UserSummary,
-  Vote,
-} from '@miscellary/shared';
+import type { LoungePost, LoungeReply, LoungeTopic, SavedFolder } from '@miscellary/shared';
 import { apiFetch } from './api';
-
-export const votePost = (id: string, value: Vote) =>
-  apiFetch<{ score: number; my_vote: Vote }>(`/api/v1/lounge/posts/${id}/vote/`, {
-    method: value ? 'POST' : 'DELETE',
-    ...(value ? { body: { value } } : {}),
-  });
-
-export const voteReply = (id: string, value: Vote) =>
-  apiFetch<{ score: number; my_vote: Vote }>(`/api/v1/lounge/replies/${id}/vote/`, {
-    method: value ? 'POST' : 'DELETE',
-    ...(value ? { body: { value } } : {}),
-  });
 
 export const editPost = (
   id: string,
@@ -38,19 +19,3 @@ export const listFolders = () => apiFetch<SavedFolder[]>('/api/v1/me/lounge/fold
 
 export const createFolder = (name: string) =>
   apiFetch<SavedFolder>('/api/v1/me/lounge/folders/', { method: 'POST', body: { name } });
-
-const summaries = new Map<string, Promise<UserSummary>>();
-
-// Hover previews repeat often on one page, so each person is fetched once per visit.
-export function userSummary(username: string, fresh = false): Promise<UserSummary> {
-  const cached = summaries.get(username);
-  if (cached && !fresh) return cached;
-  const request = apiFetch<UserSummary>(
-    `/api/v1/users/${encodeURIComponent(username)}/summary/`,
-  ).catch((err: unknown) => {
-    summaries.delete(username);
-    throw err;
-  });
-  summaries.set(username, request);
-  return request;
-}

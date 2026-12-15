@@ -21,6 +21,7 @@ import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { listFolders } from '@/lib/lounge';
 import { RETURN_PARAM } from '@/lib/returnTo';
+import { sync, useSync } from '@/lib/sync';
 import Svg, { Path } from 'react-native-svg';
 import { createThemedStyles, fonts, useColors } from '@/lib/theme';
 import { lounge } from './store';
@@ -90,6 +91,7 @@ export default function LoungeFeed() {
   useEffect(() => {
     const controller = new AbortController();
     const startedAt = new Date().toISOString();
+    const stamp = sync.stamp();
     const params = new URLSearchParams({ sort, window: timeWindow, page: String(page) });
     if (topic) params.set('topic', topic);
     if (search) params.set('q', search);
@@ -101,6 +103,7 @@ export default function LoungeFeed() {
     void apiFetch<Feed>(url, { signal: controller.signal })
       .then((data) => {
         if (controller.signal.aborted) return;
+        sync.seenVotes('post', data.results, stamp);
         if (view === 'all') {
           setEnabled(data.enabled);
           lounge.subscriber = data.subscriber;
@@ -473,21 +476,23 @@ export default function LoungeFeed() {
 function Row({ post, showTopic }: { post: LoungePost; showTopic: boolean }) {
   const colors = useColors();
   const styles = useStyles();
+  const sync = useSync();
+  const { score } = sync.vote('post', post);
   const name = post.author?.display_name || post.author?.username || 'Deleted collector';
   const replies = `${post.reply_count} ${post.reply_count === 1 ? 'reply' : 'replies'}`;
   const [size, setSize] = useState({ width: 0, height: 0 });
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`${post.title}, by ${name}, ${post.score} votes, ${replies}`}
+      accessibilityLabel={`${post.title}, by ${name}, ${score} votes, ${replies}`}
       onPress={() => router.push(`/lounge/${post.id}`)}
       onLayout={(event) => setSize(event.nativeEvent.layout)}
       style={({ pressed }) => [styles.row, pressed && { opacity: 0.85 }]}
     >
       {size.width > 0 && <Slip width={size.width} height={size.height} />}
       <View style={styles.stub}>
-        <Text style={styles.stubScore}>{post.score}</Text>
-        <Text style={styles.stubLabel}>{Math.abs(post.score) === 1 ? 'VOTE' : 'VOTES'}</Text>
+        <Text style={styles.stubScore}>{score}</Text>
+        <Text style={styles.stubLabel}>{Math.abs(score) === 1 ? 'VOTE' : 'VOTES'}</Text>
       </View>
       <View style={styles.rowMain}>
         <Text style={styles.rowTitle} numberOfLines={2}>

@@ -8,5 +8,13 @@ export default [
     files: ['scripts/**/*.mjs'],
     languageOptions: { globals: Object.fromEntries(node.map((name) => [name, 'readonly'])) },
   },
-  { ignores: ['babel.config.cjs', 'metro.config.cjs', '.expo/**', 'generated/**'] },
+  {
+    ignores: [
+      'babel.config.cjs',
+      'jest.config.cjs',
+      'metro.config.cjs',
+      '.expo/**',
+      'generated/**',
+    ],
+  },
 ];

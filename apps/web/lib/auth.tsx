@@ -10,6 +10,7 @@ import type {
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { apiFetch, refreshAccessToken, setAccessToken } from './api';
+import { sync } from './sync';
 
 interface AuthSession {
   user: CurrentUser;
@@ -31,8 +32,13 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<CurrentUser | null>(null);
+  const [user, setUserState] = useState<CurrentUser | null>(null);
   const [loading, setLoading] = useState(true);
+  // Cleared before the new account renders, so its screens never see the last one's state.
+  const setUser = useCallback((next: CurrentUser | null) => {
+    sync.viewerChanged(next?.id ?? null);
+    setUserState(next);
+  }, []);
 
   const applySession = useCallback((session: AuthSession) => {
     setAccessToken(session.access);
@@ -119,7 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       method: 'PATCH',
       body: { theme },
     });
-    setUser((current) =>
+    setUserState((current) =>
       current?.id === updated.id ? { ...current, theme: updated.theme } : current,
     );
   }, []);

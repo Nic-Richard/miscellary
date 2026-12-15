@@ -8,7 +8,7 @@ import SupporterPrompt from '@/components/SupporterPrompt';
 import CardPicker from '@/components/lounge/CardPicker';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { userSummary } from '@/lib/lounge';
+import { sync } from '@/lib/sync';
 import { useMembership } from '@/lib/membership';
 import ui from './ui.module.css';
 import styles from './FeaturedCardPicker.module.css';
@@ -22,7 +22,8 @@ export default function FeaturedCardPicker() {
 
   useEffect(() => {
     if (!user || !supporter) return;
-    void userSummary(user.profile.username, true)
+    void sync
+      .summary(user.profile.username, true)
       .then((summary) => setCard(summary.featured_card))
       .catch(() => undefined);
   }, [user, supporter]);
@@ -38,7 +39,7 @@ export default function FeaturedCardPicker() {
       );
       setCard(result.featured_card);
       setChoosing(false);
-      if (user) void userSummary(user.profile.username, true);
+      if (user) void sync.summary(user.profile.username, true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not change your featured card.');
     }

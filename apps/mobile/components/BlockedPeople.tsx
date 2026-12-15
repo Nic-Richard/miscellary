@@ -5,6 +5,7 @@ import type { Creator } from '@miscellary/shared';
 import { BLOCK_COPY } from '@miscellary/shared';
 import { listBlocked, setBlocked } from '@/lib/endpoints';
 import { useAuth } from '@/lib/auth';
+import { sync } from '@/lib/sync';
 import { createThemedStyles, fonts } from '@/lib/theme';
 import Avatar from './Avatar';
 import { Button, ErrorText, Muted } from './ui';
@@ -43,6 +44,7 @@ export default function BlockedPeople() {
     setError(null);
     try {
       await setBlocked(username, false);
+      sync.blocked(username, false);
       setPeople((current) => current?.filter((person) => person.username !== username) ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not unblock that collector.');

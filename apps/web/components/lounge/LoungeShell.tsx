@@ -11,6 +11,7 @@ import MoreMenu from '@/components/MoreMenu';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { listFolders } from '@/lib/lounge';
+import { sync } from '@/lib/sync';
 import ui from '@/components/ui.module.css';
 import DiscussionList from './DiscussionList';
 import StartDiscussion from './StartDiscussion';
@@ -80,6 +81,7 @@ export default function LoungeShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     const controller = new AbortController();
     const startedAt = new Date().toISOString();
+    const stamp = sync.stamp();
     const params = new URLSearchParams({ sort, window: timeWindow, page: String(page) });
     if (topic) params.set('topic', topic);
     if (search) params.set('q', search);
@@ -93,6 +95,7 @@ export default function LoungeShell({ children }: { children: ReactNode }) {
     void apiFetch<LoungeFeed>(url, { signal: controller.signal })
       .then((data) => {
         if (controller.signal.aborted) return;
+        sync.seenVotes('post', data.results, stamp);
         if (view === 'all') {
           setEnabled(data.enabled);
           setSubscriber(data.subscriber);

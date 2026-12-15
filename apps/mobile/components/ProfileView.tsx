@@ -1,10 +1,11 @@
 import { BLOCK_COPY, cardCode, profilePath, SHOWCASE_SLOTS } from '@miscellary/shared';
 import type { OwnedCard, ProfilePage } from '@miscellary/shared';
 import { router } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Alert, Image, Pressable, ScrollView, Text, View } from 'react-native';
 import { useAuth } from '@/lib/auth';
-import { setBlocked, setFollow } from '@/lib/endpoints';
+import { setBlocked } from '@/lib/endpoints';
+import { followState, useSync } from '@/lib/sync';
 import BinderViewer from './BinderViewer';
 import VerifyEmailNotice from './VerifyEmailNotice';
 import InspectorModal from './InspectorModal';
@@ -21,11 +22,11 @@ import SupporterBadge from './SupporterBadge';
 import SharedSurface from './SharedSurface';
 import SetTile from './SetTile';
 import StatRows from './StatRows';
-import { Button, Muted, Panel } from './ui';
+import { Button, ErrorText, Muted, Panel } from './ui';
 import SupporterEmblem from '@/components/SupporterEmblem';
 
 export default function ProfileView({
-  profile: initial,
+  profile,
   headerExtra,
   editBinder,
 }: {
@@ -36,12 +37,10 @@ export default function ProfileView({
   const colors = useColors();
   const styles = useStyles();
   const { user } = useAuth();
-  const [profile, setProfile] = useState(initial);
-  useEffect(() => setProfile(initial), [initial]);
+  const sync = useSync();
   const [selected, setSelected] = useState<OwnedCard | null>(null);
   const [binderOpen, setBinderOpen] = useState(false);
   const [people, setPeople] = useState<'followers' | 'following' | null>(null);
-  const [followBusy, setFollowBusy] = useState(false);
   const [blockBusy, setBlockBusy] = useState(false);
   const [reporting, setReporting] = useState(false);
   const capacity = profile.showcase_slots ?? SHOWCASE_SLOTS;
@@ -58,50 +57,18 @@ export default function ProfileView({
     colour: profile.binder_colour,
     mine: profile.is_me,
   };
+  const person = sync.person(profile.username, followState(profile), 'profile');
+
   async function toggleBlock(blocked: boolean) {
     if (blockBusy) return;
     setBlockBusy(true);
     try {
       await setBlocked(profile.username, blocked);
-      setProfile((current) => ({
-        ...current,
-        is_blocked: blocked,
-        is_following: blocked ? false : current.is_following,
-        follower_count:
-          blocked && current.is_following ? current.follower_count - 1 : current.follower_count,
-      }));
+      sync.blocked(profile.username, blocked, followState(profile));
     } catch (e) {
       Alert.alert('Could not update the block', e instanceof Error ? e.message : 'Try again.');
     } finally {
       setBlockBusy(false);
-    }
-  }
-
-  async function toggleFollow() {
-    if (followBusy) return;
-    const next = !profile.is_following;
-    setFollowBusy(true);
-    setProfile((current) => ({
-      ...current,
-      is_following: next,
-      follower_count: current.follower_count + (next ? 1 : -1),
-    }));
-    try {
-      const result = await setFollow(profile.username, next);
-      setProfile((current) => ({
-        ...current,
-        is_following: result.following,
-        follower_count: result.follower_count,
-      }));
-    } catch (e) {
-      setProfile((current) => ({
-        ...current,
-        is_following: !next,
-        follower_count: current.follower_count + (next ? -1 : 1),
-      }));
-      Alert.alert('Could not update follow', e instanceof Error ? e.message : 'Try again.');
-    } finally {
-      setFollowBusy(false);
     }
   }
 
@@ -191,7 +158,7 @@ export default function ProfileView({
         ) : null}
         <View style={styles.actions}>
           {headerExtra}
-          {!profile.is_me && user && profile.is_blocked ? (
+          {!profile.is_me && user && person.blocked ? (
             <>
               <Muted style={{ flexBasis: '100%' }}>{BLOCK_COPY.blocked}</Muted>
               <Button
@@ -205,11 +172,12 @@ export default function ProfileView({
           ) : !profile.is_me && user ? (
             <>
               <Button
-                title={profile.is_following ? 'Following' : 'Follow'}
-                kind={profile.is_following ? 'secondary' : 'primary'}
+                title={person.following ? 'Following' : 'Follow'}
+                kind={person.following ? 'secondary' : 'primary'}
                 small
-                disabled={followBusy}
-                onPress={() => void toggleFollow()}
+                onPress={() =>
+                  sync.follow(profile.username, followState(profile), !person.following, 'profile')
+                }
               />
               <Button
                 title="Offer a trade"
@@ -219,6 +187,7 @@ export default function ProfileView({
                   router.push({ pathname: '/trades/new', params: { with: profile.username } })
                 }
               />
+              <ErrorText>{person.error}</ErrorText>
             </>
           ) : null}
           <ShareButton
@@ -237,7 +206,7 @@ export default function ProfileView({
                         icon: 'flag',
                         onSelect: () => setReporting(true),
                       },
-                      ...(profile.is_blocked
+                      ...(person.blocked
                         ? []
                         : [
                             {
@@ -257,7 +226,7 @@ export default function ProfileView({
             stats={[
               {
                 icon: 'followers',
-                value: profile.follower_count,
+                value: person.follower_count,
                 label: 'Followers',
                 expanded: people === 'followers',
                 onPress: () => setPeople(people === 'followers' ? null : 'followers'),

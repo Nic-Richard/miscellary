@@ -11,8 +11,9 @@ import ReportDialog from '@/components/ReportDialog';
 import ShareButton from '@/components/ShareButton';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { editPost, userSummary, votePost } from '@/lib/lounge';
-import { setBlocked, setFollow } from '@/lib/social';
+import { editPost } from '@/lib/lounge';
+import { setBlocked } from '@/lib/social';
+import { followState, useSync } from '@/lib/sync';
 import { timeAgo } from '@/lib/time';
 import ui from '@/components/ui.module.css';
 import AuthorName from './AuthorName';
@@ -34,6 +35,8 @@ const REMOVED: Partial<LoungePost> = {
 
 export default function Discussion({ postId }: { postId: string }) {
   const { user } = useAuth();
+  const userId = user?.id;
+  const sync = useSync();
   const { subscriber, patchPost, hideAuthor, reload, showPost } = useLounge();
   const [post, setPost] = useState<LoungePost | null>(null);
   const [author, setAuthor] = useState<UserSummary | null>(null);
@@ -48,6 +51,7 @@ export default function Discussion({ postId }: { postId: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
+    const stamp = sync.stamp();
     setPost(null);
     setAuthor(null);
     setError(null);
@@ -57,11 +61,13 @@ export default function Discussion({ postId }: { postId: string }) {
     void apiFetch<LoungePost>(`/api/v1/lounge/posts/${postId}/`, { signal: controller.signal })
       .then((data) => {
         if (controller.signal.aborted) return;
+        sync.seenVotes('post', [data], stamp);
         setPost(data);
         // Opening it marks new replies as read in the list.
         if (data.unread) patchPost(postId, { unread: false });
-        if (data.author && !data.author.deleted && user)
-          void userSummary(data.author.username)
+        if (data.author && !data.author.deleted && userId)
+          void sync
+            .summary(data.author.username)
             .then((summary) => {
               if (!controller.signal.aborted) setAuthor(summary);
             })
@@ -72,7 +78,7 @@ export default function Discussion({ postId }: { postId: string }) {
           setError(err instanceof Error ? err.message : 'Could not load this discussion.');
       });
     return () => controller.abort();
-  }, [postId, version, user, patchPost]);
+  }, [postId, version, userId, patchPost, sync]);
 
   useEffect(() => showPost(post), [post, showPost]);
   useEffect(() => () => showPost(null), [showPost]);
@@ -92,6 +98,7 @@ export default function Discussion({ postId }: { postId: string }) {
         update(REMOVED);
       } else if (post.author) {
         await setBlocked(post.author.username, true);
+        sync.blocked(post.author.username, true, author ? followState(author) : undefined);
         hideAuthor(post.author.username);
         setVersion((value) => value + 1);
       }
@@ -116,12 +123,7 @@ export default function Discussion({ postId }: { postId: string }) {
     }
   }
 
-  async function follow() {
-    if (!author) return;
-    const result = await setFollow(author.username, !author.is_following);
-    setAuthor({ ...author, is_following: result.following, follower_count: result.follower_count });
-    void userSummary(author.username, true);
-  }
+  const person = author ? sync.person(author.username, followState(author), 'header') : null;
 
   const back = (
     <Link href="/lounge" className={styles.back}>
@@ -157,21 +159,13 @@ export default function Discussion({ postId }: { postId: string }) {
     );
 
   const own = post.author?.username === user?.profile.username;
+  const message = error ?? sync.vote('post', post).error ?? person?.error ?? null;
   return (
     <>
       <div className={styles.paneScroll} ref={scroller}>
         <article className={styles.post}>
           {!post.draft && !post.removed && (
-            <VoteControl
-              score={post.score}
-              vote={post.my_vote}
-              label={post.title}
-              onVote={async (value) => {
-                const result = await votePost(post.id, value);
-                update({ score: result.score, my_vote: result.my_vote });
-                return result;
-              }}
-            />
+            <VoteControl kind="post" item={post} label={post.title} />
           )}
           <div className={styles.postMain}>
             {back}
@@ -190,8 +184,12 @@ export default function Discussion({ postId }: { postId: string }) {
             )}
             <div className={styles.postMeta}>
               <AuthorName person={post.author} badge={post.author_badge} />
-              {author && !author.is_me && !author.is_following && !author.is_blocked && (
-                <button type="button" className={styles.followLink} onClick={() => void follow()}>
+              {author && person && !author.is_me && !person.following && !person.blocked && (
+                <button
+                  type="button"
+                  className={styles.followLink}
+                  onClick={() => sync.follow(author.username, followState(author), true, 'header')}
+                >
                   Follow
                 </button>
               )}
@@ -275,9 +273,9 @@ export default function Discussion({ postId }: { postId: string }) {
                 />
               )}
             </div>
-            {error && (
+            {message && (
               <p role="alert" className={ui.error}>
-                {error}
+                {message}
               </p>
             )}
             {confirm && (

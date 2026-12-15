@@ -5,6 +5,7 @@ import ProfileView from '@/components/ProfileView';
 import { useAuth } from '@/lib/auth';
 import { getProfile } from '@/lib/endpoints';
 import { readPublicCache, writePublicCache } from '@/lib/publicCache';
+import { followState, sync } from '@/lib/sync';
 import { ErrorText, Loading } from '@/components/ui';
 
 export default function UserScreen() {
@@ -42,8 +43,10 @@ export default function UserScreen() {
   useEffect(() => {
     if (loading || !user) return;
     personalized.current = true;
+    const stamp = sync.stamp();
     getProfile(username)
       .then((next) => {
+        sync.seenPerson(next.username, followState(next), stamp);
         setProfile(next);
         setError(null);
       })
@@ -52,5 +55,5 @@ export default function UserScreen() {
 
   if (error) return <ErrorText>{error}</ErrorText>;
   if (!profile) return <Loading />;
-  return <ProfileView key={profile.username + String(profile.is_following)} profile={profile} />;
+  return <ProfileView key={profile.username} profile={profile} />;
 }

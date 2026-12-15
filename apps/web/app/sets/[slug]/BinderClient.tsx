@@ -13,7 +13,7 @@ import {
   spareCount,
   stackOwnedCards,
 } from '@miscellary/shared';
-import type { Card, CardSetDetail, OwnedCard } from '@miscellary/shared';
+import type { Card, CardSetDetail, FollowState, OwnedCard } from '@miscellary/shared';
 import PersonLink from '@/components/PersonLink';
 import Binder from '@/components/binder/Binder';
 import type { BinderPage as BinderPageData } from '@/components/binder/Binder';
@@ -32,7 +32,8 @@ import LikeButton from '@/components/LikeButton';
 import PackPanel from '@/components/PackPanel';
 import SetActions from '@/components/SetActions';
 import TagList from '@/components/TagList';
-import { getProfile, likeCard, setFollow } from '@/lib/social';
+import { getProfile, likeCard } from '@/lib/social';
+import { followState, useSync } from '@/lib/sync';
 import { useAuth } from '@/lib/auth';
 import { loginHref } from '@/lib/returnTo';
 import { useContinuation } from '@/lib/useContinuation';
@@ -173,9 +174,12 @@ export default function BinderClient({
   const pathname = usePathname();
   const { loading, user } = useAuth();
   const [set, setSet] = useState<CardSetDetail | null>(initialSet);
-  const [following, setFollowing] = useState<boolean | null>(null);
-  const [followBusy, setFollowBusy] = useState(false);
-  const [followError, setFollowError] = useState<string | null>(null);
+  const [creatorState, setCreatorState] = useState<FollowState | null>(null);
+  const sync = useSync();
+  const creator =
+    set && creatorState ? sync.person(set.creator.username, creatorState, 'set') : null;
+  const following = creator ? creator.following : null;
+  const followError = creator?.error ?? null;
   const [tab, setTab] = useState<'binder' | 'all' | 'collected'>('binder');
   useEffect(() => {
     if (window.location.hash === '#collected') setTab('collected');
@@ -274,10 +278,14 @@ export default function BinderClient({
   useEffect(() => {
     if (!set || !user || set.creator.deleted || user.profile.username === set.creator.username)
       return;
+    const stamp = sync.stamp();
     getProfile(set.creator.username)
-      .then((p) => setFollowing(p.is_following))
-      .catch(() => setFollowing(null));
-  }, [set, user]);
+      .then((p) => {
+        sync.seenPerson(p.username, followState(p), stamp);
+        setCreatorState(followState(p));
+      })
+      .catch(() => setCreatorState(null));
+  }, [set, user, sync]);
 
   useEffect(() => {
     if (tab !== 'collected' || !user || owned !== null) return;
@@ -388,24 +396,12 @@ export default function BinderClient({
     );
   }
 
-  const toggleFollow = useCallback(async () => {
-    if (!set || following === null || followBusy) return;
-    const next = !following;
-    setFollowBusy(true);
-    setFollowError(null);
-    setFollowing(next);
-    try {
-      const result = await setFollow(set.creator.username, next);
-      setFollowing(result.following);
-    } catch (e) {
-      setFollowing(!next);
-      setFollowError(e instanceof Error ? e.message : 'Could not update follow.');
-    } finally {
-      setFollowBusy(false);
-    }
-  }, [set, following, followBusy]);
+  const toggleFollow = useCallback(() => {
+    if (set && creatorState && following !== null)
+      sync.follow(set.creator.username, creatorState, !following, 'set');
+  }, [set, creatorState, following, sync]);
 
-  useContinuation(FOLLOW_ACTION, () => void toggleFollow(), following === false);
+  useContinuation(FOLLOW_ACTION, toggleFollow, following === false);
   useContinuation(
     LIKE_CARD_ACTION,
     (carried) => {
@@ -501,7 +497,6 @@ export default function BinderClient({
               <button
                 type="button"
                 className={`${styles.creatorFollow} ${following ? styles.creatorFollowing : ''}`}
-                disabled={followBusy}
                 aria-label={`${following ? 'Unfollow' : 'Follow'} ${creatorName}`}
                 title={
                   following

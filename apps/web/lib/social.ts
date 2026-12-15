@@ -15,13 +15,6 @@ import { apiFetch } from './api';
 
 export const getProfile = (username: string) =>
   apiFetch<ProfilePage>(`/api/v1/users/${encodeURIComponent(username)}/`);
-export const setFollow = (username: string, follow: boolean) =>
-  apiFetch<{ following: boolean; follower_count: number }>(
-    `/api/v1/users/${encodeURIComponent(username)}/follow/`,
-    {
-      method: follow ? 'POST' : 'DELETE',
-    },
-  );
 export const setBlocked = (username: string, blocked: boolean) =>
   apiFetch<void>(`/api/v1/me/blocks/${encodeURIComponent(username)}/`, {
     method: blocked ? 'POST' : 'DELETE',

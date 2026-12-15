@@ -8,7 +8,8 @@ import type { ReportTarget } from '@/components/ReportSheet';
 import { Button, ErrorText, Input, Muted, Segmented } from '@/components/ui';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { editReply, voteReply } from '@/lib/lounge';
+import { editReply } from '@/lib/lounge';
+import { useSync } from '@/lib/sync';
 import { createThemedStyles, fonts } from '@/lib/theme';
 import { confirmRemoval } from './actions';
 import AuthorSheet from './AuthorSheet';
@@ -57,6 +58,7 @@ export default function LoungeThread({
   const styles = useStyles();
   const { width } = useWindowDimensions();
   const { user } = useAuth();
+  const sync = useSync();
   const [rows, setRows] = useState<LoungeReply[]>([]);
   const [sort, setSort] = useState<ReplySort>(parentId ? 'oldest' : 'top');
   const [page, setPage] = useState(1);
@@ -87,6 +89,7 @@ export default function LoungeThread({
 
   useEffect(() => {
     const controller = new AbortController();
+    const stamp = sync.stamp();
     setLoading(true);
     const params = new URLSearchParams({ page: String(page), sort });
     if (parentId) params.set('parent_id', parentId);
@@ -96,6 +99,7 @@ export default function LoungeThread({
     )
       .then((data) => {
         if (controller.signal.aborted) return;
+        sync.seenVotes('reply', data.results, stamp);
         setRows((current) => {
           if (page === 1) return data.results;
           const seen = new Set(current.map((row) => row.id));
@@ -112,7 +116,7 @@ export default function LoungeThread({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [postId, parentId, page, sort, version, user?.id]);
+  }, [postId, parentId, page, sort, version, user?.id, sync]);
 
   function patch(id: string, change: Partial<LoungeReply>) {
     setRows((current) => current.map((row) => (row.id === id ? { ...row, ...change } : row)));
@@ -138,7 +142,15 @@ export default function LoungeThread({
           <Text accessibilityRole="header" style={styles.heading}>
             Replies
           </Text>
-          <Segmented label="Sort replies" options={SORTS} value={sort} onChange={setSort} />
+          <Segmented
+            label="Sort replies"
+            options={SORTS}
+            value={sort}
+            onChange={(value) => {
+              setSort(value);
+              setPage(1);
+            }}
+          />
         </View>
       )}
       {loading && !rows.length && <Muted>Loading replies…</Muted>}
@@ -188,17 +200,7 @@ export default function LoungeThread({
             <Cards cards={reply.cards} width={cardWidth} onInspect={onInspect} />
             {!reply.removed && (
               <View style={styles.tools}>
-                <VoteControl
-                  compact
-                  score={reply.score}
-                  vote={reply.my_vote}
-                  label="this reply"
-                  onVote={async (value) => {
-                    const result = await voteReply(reply.id, value);
-                    patch(reply.id, { score: result.score, my_vote: result.my_vote });
-                    return result;
-                  }}
-                />
+                <VoteControl compact kind="reply" item={reply} label="this reply" />
                 {user && !parentId && !removed && (
                   <Tool
                     label="Reply"
@@ -218,6 +220,7 @@ export default function LoungeThread({
                     onPress={() => confirmRemoval('Remove reply?', () => void remove(reply))}
                   />
                 )}
+                <ErrorText>{sync.vote('reply', reply).error}</ErrorText>
               </View>
             )}
             {!parentId && reply.child_count > 0 && open !== reply.id && (
@@ -241,7 +244,13 @@ export default function LoungeThread({
                   autoFocus={focus}
                   onInspect={onInspect}
                   onCountChange={(delta) => {
-                    if (delta > 0) patch(reply.id, { child_count: reply.child_count + delta });
+                    setRows((current) =>
+                      current.map((row) =>
+                        row.id === reply.id
+                          ? { ...row, child_count: Math.max(0, row.child_count + delta) }
+                          : row,
+                      ),
+                    );
                     onCountChange?.(delta);
                   }}
                 />

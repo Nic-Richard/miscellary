@@ -6,6 +6,7 @@ import { BLOCK_COPY } from '@miscellary/shared';
 import Avatar from '@/components/Avatar';
 import PersonLink from '@/components/PersonLink';
 import { listBlocked, setBlocked } from '@/lib/social';
+import { sync } from '@/lib/sync';
 import ui from '@/components/ui.module.css';
 import styles from './BlockedPeople.module.css';
 import SupporterEmblem from './SupporterEmblem';
@@ -39,6 +40,7 @@ export default function BlockedPeople({
     setError(null);
     try {
       await setBlocked(username, false);
+      sync.blocked(username, false);
       setPeople((current) => current?.filter((person) => person.username !== username) ?? null);
       onChange?.();
     } catch (err: unknown) {

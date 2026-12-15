@@ -23,3 +23,4 @@ export * from './notices';
 export * from './lounge';
 export * from './time';
 export * from './blocks';
+export * from './sync';

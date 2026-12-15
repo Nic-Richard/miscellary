@@ -7,6 +7,7 @@ import { cardCode, loungeTopicLabel } from '@miscellary/shared';
 import CardPreview from '@/components/CardPreview';
 import MenuSelect from '@/components/MenuSelect';
 import SearchField from '@/components/SearchField';
+import { useSync } from '@/lib/sync';
 import { timeAgo } from '@/lib/time';
 import ui from '@/components/ui.module.css';
 import type { LoungeSort, LoungeView } from './LoungeShell';
@@ -74,6 +75,7 @@ export default function DiscussionList({
 }) {
   const list = useRef<HTMLDivElement>(null);
   const place = useRef(0);
+  const sync = useSync();
 
   // Hidden while a discussion is open, which resets its scroll, so put the reader back.
   useLayoutEffect(() => {
@@ -183,39 +185,42 @@ export default function DiscussionList({
             </button>
           </div>
         )}
-        {rows.map((post) => (
-          <Link
-            key={post.id}
-            href={`/lounge/${post.id}`}
-            className={styles.slip}
-            aria-current={post.id === openId ? 'page' : undefined}
-          >
-            <span className={styles.stub} aria-label={`${post.score} votes`}>
-              <b>{post.score}</b>
-              <small>{Math.abs(post.score) === 1 ? 'vote' : 'votes'}</small>
-            </span>
-            <span className={styles.slipMain}>
-              <span className={styles.rowTitle}>{post.title}</span>
-              {post.body && <span className={styles.excerpt}>{post.body}</span>}
-              <span className={styles.meta}>
-                <span>
-                  {post.author?.display_name || post.author?.username || 'Deleted'}
-                  <SupporterEmblem tier={post.author?.supporter_tier} />
-                </span>
-                {!topicLabel && (
-                  <span className={styles.topic}>{loungeTopicLabel(post.topic)}</span>
-                )}
-                <span>
-                  {post.reply_count} {post.reply_count === 1 ? 'reply' : 'replies'}
-                </span>
-                <time dateTime={post.created_at}>{timeAgo(post.created_at)}</time>
-                {post.unread && <span className={styles.newTag}>New replies</span>}
-                {post.draft && <span className={styles.newTag}>Draft</span>}
+        {rows.map((post) => {
+          const { score } = sync.vote('post', post);
+          return (
+            <Link
+              key={post.id}
+              href={`/lounge/${post.id}`}
+              className={styles.slip}
+              aria-current={post.id === openId ? 'page' : undefined}
+            >
+              <span className={styles.stub} aria-label={`${score} votes`}>
+                <b>{score}</b>
+                <small>{Math.abs(score) === 1 ? 'vote' : 'votes'}</small>
               </span>
-            </span>
-            <Fan post={post} />
-          </Link>
-        ))}
+              <span className={styles.slipMain}>
+                <span className={styles.rowTitle}>{post.title}</span>
+                {post.body && <span className={styles.excerpt}>{post.body}</span>}
+                <span className={styles.meta}>
+                  <span>
+                    {post.author?.display_name || post.author?.username || 'Deleted'}
+                    <SupporterEmblem tier={post.author?.supporter_tier} />
+                  </span>
+                  {!topicLabel && (
+                    <span className={styles.topic}>{loungeTopicLabel(post.topic)}</span>
+                  )}
+                  <span>
+                    {post.reply_count} {post.reply_count === 1 ? 'reply' : 'replies'}
+                  </span>
+                  <time dateTime={post.created_at}>{timeAgo(post.created_at)}</time>
+                  {post.unread && <span className={styles.newTag}>New replies</span>}
+                  {post.draft && <span className={styles.newTag}>Draft</span>}
+                </span>
+              </span>
+              <Fan post={post} />
+            </Link>
+          );
+        })}
         {error ? (
           <div className={styles.listNote}>
             <p role="alert" className={ui.error}>

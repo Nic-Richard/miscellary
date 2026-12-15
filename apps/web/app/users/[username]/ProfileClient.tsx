@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { OwnedCard, ProfilePage } from '@miscellary/shared';
 import { BLOCK_COPY, cardCode, profilePath, SHOWCASE_SLOTS } from '@miscellary/shared';
 import SectionHeader from '@/components/SectionHeader';
@@ -20,7 +20,8 @@ import SupporterBadge from '@/components/SupporterBadge';
 import { useAuth } from '@/lib/auth';
 import { loginHref } from '@/lib/returnTo';
 import { useContinuation } from '@/lib/useContinuation';
-import { getProfile, setBlocked, setFollow } from '@/lib/social';
+import { getProfile, setBlocked } from '@/lib/social';
+import { followState, useSync } from '@/lib/sync';
 import VerifyEmailNotice from '@/components/VerifyEmailNotice';
 import ui from '@/components/ui.module.css';
 import styles from './page.module.css';
@@ -51,77 +52,40 @@ export default function ProfileClient({
   const [inspect, setInspect] = useState<OwnedCard | null>(null);
   const [people, setPeople] = useState<'followers' | 'following' | null>(null);
   const [reporting, setReporting] = useState(false);
-  const [followBusy, setFollowBusy] = useState(false);
-  const [followError, setFollowError] = useState<string | null>(null);
+  const [blockError, setBlockError] = useState<string | null>(null);
+  const sync = useSync();
   const [blockConfirm, setBlockConfirm] = useState(false);
   const [blockBusy, setBlockBusy] = useState(false);
 
   useEffect(() => {
     if (loading || !user) return;
+    const stamp = sync.stamp();
     getProfile(username)
-      .then(setProfile)
+      .then((next) => {
+        sync.seenPerson(next.username, followState(next), stamp);
+        setProfile(next);
+      })
       .catch((e: Error) => setError(e.message));
-  }, [username, loading, user]);
+  }, [username, loading, user, sync]);
 
-  const toggleFollow = useCallback(async () => {
-    if (!profile || followBusy) return;
-    const next = !profile.is_following;
-    setFollowBusy(true);
-    setFollowError(null);
-    setProfile((current) =>
-      current
-        ? {
-            ...current,
-            is_following: next,
-            follower_count: current.follower_count + (next ? 1 : -1),
-          }
-        : current,
-    );
-    try {
-      const result = await setFollow(profile.username, next);
-      setProfile((current) =>
-        current
-          ? { ...current, is_following: result.following, follower_count: result.follower_count }
-          : current,
-      );
-    } catch (e) {
-      setProfile((current) =>
-        current
-          ? {
-              ...current,
-              is_following: !next,
-              follower_count: current.follower_count + (next ? -1 : 1),
-            }
-          : current,
-      );
-      setFollowError(e instanceof Error ? e.message : 'Could not update follow.');
-    } finally {
-      setFollowBusy(false);
-    }
-  }, [profile, followBusy]);
+  const person = profile ? sync.person(profile.username, followState(profile), 'profile') : null;
+  const followError = blockError ?? person?.error ?? null;
+
+  function toggleFollow() {
+    if (profile && person)
+      sync.follow(profile.username, followState(profile), !person.following, 'profile');
+  }
 
   async function toggleBlock(blocked: boolean) {
     if (!profile || blockBusy) return;
     setBlockBusy(true);
-    setFollowError(null);
+    setBlockError(null);
     try {
       await setBlocked(profile.username, blocked);
-      setProfile((current) =>
-        current
-          ? {
-              ...current,
-              is_blocked: blocked,
-              is_following: blocked ? false : current.is_following,
-              follower_count:
-                blocked && current.is_following
-                  ? current.follower_count - 1
-                  : current.follower_count,
-            }
-          : current,
-      );
+      sync.blocked(profile.username, blocked, followState(profile));
       setBlockConfirm(false);
     } catch (e) {
-      setFollowError(e instanceof Error ? e.message : 'Could not update the block.');
+      setBlockError(e instanceof Error ? e.message : 'Could not update the block.');
     } finally {
       setBlockBusy(false);
     }
@@ -129,8 +93,8 @@ export default function ProfileClient({
 
   useContinuation(
     FOLLOW_ACTION,
-    () => void toggleFollow(),
-    Boolean(user && profile && !profile.is_me && !profile.is_following),
+    toggleFollow,
+    Boolean(user && person && profile && !profile.is_me && !person.following),
   );
 
   if (error) return <p className={ui.error}>{error}</p>;
@@ -220,7 +184,7 @@ export default function ProfileClient({
               <Link href="/account" className={`${ui.btnOutline} ${ui.btnSmall}`}>
                 Edit profile
               </Link>
-            ) : user && profile.is_blocked ? (
+            ) : user && person?.blocked ? (
               <>
                 <span className={ui.muted}>{BLOCK_COPY.blocked}</span>
                 <button
@@ -237,11 +201,10 @@ export default function ProfileClient({
               <>
                 <button
                   type="button"
-                  className={`${profile.is_following ? ui.btnOutline : ui.btnPrimary} ${ui.btnSmall}`}
-                  disabled={followBusy}
-                  onClick={() => void toggleFollow()}
+                  className={`${person?.following ? ui.btnOutline : ui.btnPrimary} ${ui.btnSmall}`}
+                  onClick={toggleFollow}
                 >
-                  {profile.is_following ? 'Following' : 'Follow'}
+                  {person?.following ? 'Following' : 'Follow'}
                 </button>
                 {followError ? <span className={ui.error}>{followError}</span> : null}
                 <Link
@@ -269,7 +232,7 @@ export default function ProfileClient({
                     onSelect: () => setReporting(true),
                     danger: true,
                   },
-                  ...(profile.is_blocked
+                  ...(person?.blocked
                     ? []
                     : [
                         {
@@ -326,7 +289,7 @@ export default function ProfileClient({
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d={ICONS.followers} />
                 </svg>
-                <b>{profile.follower_count}</b>
+                <b>{person?.follower_count ?? profile.follower_count}</b>
                 <span>Followers</span>
               </button>
             </li>

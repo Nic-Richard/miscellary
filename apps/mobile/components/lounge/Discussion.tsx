@@ -31,10 +31,11 @@ import SharedSurface from '@/components/SharedSurface';
 import { Button, Chip, ErrorText, Input, Loading, Muted, Panel } from '@/components/ui';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { setBlocked, setFollow } from '@/lib/endpoints';
-import { editPost, userSummary, votePost } from '@/lib/lounge';
+import { setBlocked } from '@/lib/endpoints';
+import { editPost } from '@/lib/lounge';
 import { useMembership } from '@/lib/membership';
 import { RETURN_PARAM } from '@/lib/returnTo';
+import { followState, useSync } from '@/lib/sync';
 import { createThemedStyles, fonts } from '@/lib/theme';
 import { confirmRemoval } from './actions';
 import AuthorSheet from './AuthorSheet';
@@ -63,6 +64,7 @@ export default function Discussion({ postId }: { postId: string }) {
   const { width } = useWindowDimensions();
   const { user } = useAuth();
   const { supporter } = useMembership();
+  const sync = useSync();
   const scroll = useRef<ScrollView>(null);
   const [post, setPost] = useState<LoungePost | null>(null);
   const [author, setAuthor] = useState<UserSummary | null>(null);
@@ -75,6 +77,7 @@ export default function Discussion({ postId }: { postId: string }) {
   const [inspect, setInspect] = useState<LoungeCard | null>(null);
   const [typing, setTyping] = useState(false);
   const [profileOf, setProfileOf] = useState<string | null>(null);
+  const userId = user?.id;
 
   useEffect(() => {
     const shown = Keyboard.addListener('keyboardDidShow', () => setTyping(true));
@@ -101,15 +104,18 @@ export default function Discussion({ postId }: { postId: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
+    const stamp = sync.stamp();
     setError(null);
     void apiFetch<LoungePost>(`/api/v1/lounge/posts/${postId}/`, { signal: controller.signal })
       .then((data) => {
         if (controller.signal.aborted) return;
+        sync.seenVotes('post', [data], stamp);
         setPost(data);
         // Opening it marks new replies as read in the list.
         if (data.unread) lounge.emit({ type: 'patch', id: postId, patch: { unread: false } });
-        if (data.author && !data.author.deleted && user)
-          void userSummary(data.author.username)
+        if (data.author && !data.author.deleted && userId)
+          void sync
+            .summary(data.author.username)
             .then((summary) => {
               if (!controller.signal.aborted) setAuthor(summary);
             })
@@ -120,7 +126,7 @@ export default function Discussion({ postId }: { postId: string }) {
           setError(err instanceof Error ? err.message : 'This discussion could not load.');
       });
     return () => controller.abort();
-  }, [postId, version, user]);
+  }, [postId, version, userId, sync]);
 
   async function run(action: () => Promise<void>, fallback: string) {
     if (busy) return;
@@ -176,21 +182,12 @@ export default function Discussion({ postId }: { postId: string }) {
     run(async () => {
       const username = current.author!.username;
       await setBlocked(username, true);
+      sync.blocked(username, true, author ? followState(author) : undefined);
       lounge.emit({ type: 'hide', username });
       router.back();
     }, 'Could not block that collector.');
 
-  const follow = () =>
-    run(async () => {
-      if (!author) return;
-      const result = await setFollow(author.username, !author.is_following);
-      setAuthor({
-        ...author,
-        is_following: result.following,
-        follower_count: result.follower_count,
-      });
-      void userSummary(author.username, true);
-    }, 'Could not follow that collector.');
+  const person = author ? sync.person(author.username, followState(author), 'header') : null;
 
   const more: MoreItem[] = [
     ...(current.can_edit
@@ -248,16 +245,7 @@ export default function Discussion({ postId }: { postId: string }) {
           )}
           <View style={styles.vpost}>
             {!current.draft && !current.removed && (
-              <VoteControl
-                score={current.score}
-                vote={current.my_vote}
-                label={current.title}
-                onVote={async (value) => {
-                  const result = await votePost(current.id, value);
-                  patch({ score: result.score, my_vote: result.my_vote });
-                  return result;
-                }}
-              />
+              <VoteControl kind="post" item={current} label={current.title} />
             )}
             <View style={styles.main}>
               <View style={styles.by}>
@@ -272,12 +260,13 @@ export default function Discussion({ postId }: { postId: string }) {
                       <Text style={styles.name}>{name}</Text>
                     </Pressable>
                     <SupporterEmblem tier={current.author?.supporter_tier} />
-                    {author && !author.is_me && !author.is_following && !author.is_blocked && (
+                    {author && person && !author.is_me && !person.following && !person.blocked && (
                       <Pressable
                         accessibilityRole="button"
                         hitSlop={8}
-                        disabled={busy}
-                        onPress={() => void follow()}
+                        onPress={() =>
+                          sync.follow(author.username, followState(author), true, 'header')
+                        }
                       >
                         <Text style={styles.follow}>Follow</Text>
                       </Pressable>
@@ -350,7 +339,9 @@ export default function Discussion({ postId }: { postId: string }) {
               </View>
             </View>
           </View>
-          <ErrorText>{error}</ErrorText>
+          <ErrorText>
+            {error ?? sync.vote('post', current).error ?? person?.error ?? null}
+          </ErrorText>
           {!current.draft && (
             <View style={styles.replies}>
               <LoungeThread
@@ -398,11 +389,7 @@ export default function Discussion({ postId }: { postId: string }) {
           onClose={() => setReport(false)}
         />
       )}
-      <AuthorSheet
-        username={profileOf}
-        onClose={() => setProfileOf(null)}
-        onFollowChange={setAuthor}
-      />
+      <AuthorSheet username={profileOf} onClose={() => setProfileOf(null)} />
       <InspectorModal open={inspect !== null} onClose={() => setInspect(null)}>
         {inspect && (
           <CardInspector

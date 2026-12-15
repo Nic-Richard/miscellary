@@ -8,8 +8,7 @@ import Avatar from '@/components/Avatar';
 import CardPreview from '@/components/CardPreview';
 import PersonLink from '@/components/PersonLink';
 import { useAuth } from '@/lib/auth';
-import { userSummary } from '@/lib/lounge';
-import { setFollow } from '@/lib/social';
+import { followState, useSync } from '@/lib/sync';
 import ui from '@/components/ui.module.css';
 import styles from './Lounge.module.css';
 import SupporterEmblem from '@/components/SupporterEmblem';
@@ -30,7 +29,7 @@ export default function AuthorName({
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const [summary, setSummary] = useState<UserSummary | null>(null);
-  const [busy, setBusy] = useState(false);
+  const sync = useSync();
   const timer = useRef<number>(0);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -43,7 +42,8 @@ export default function AuthorName({
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
       setOpen(true);
-      void userSummary(person.username)
+      void sync
+        .summary(person.username)
         .then(setSummary)
         .catch(() => setOpen(false));
     }, OPEN_DELAY);
@@ -54,22 +54,7 @@ export default function AuthorName({
     timer.current = window.setTimeout(() => setOpen(false), 150);
   }
 
-  async function follow() {
-    if (!summary || busy) return;
-    setBusy(true);
-    try {
-      const result = await setFollow(summary.username, !summary.is_following);
-      setSummary({
-        ...summary,
-        is_following: result.following,
-        follower_count: result.follower_count,
-      });
-      void userSummary(summary.username, true);
-    } finally {
-      setBusy(false);
-    }
-  }
-
+  const follows = summary ? sync.person(summary.username, followState(summary), 'hover') : null;
   const featured = summary?.featured_card;
   return (
     <span
@@ -126,18 +111,19 @@ export default function AuthorName({
               <b>{summary.set_count}</b> sets
             </span>
             <span>
-              <b>{summary.follower_count}</b> followers
+              <b>{follows?.follower_count ?? summary.follower_count}</b> followers
             </span>
           </span>
-          {user && !summary.is_me && !summary.is_blocked && (
+          {user && follows && !summary.is_me && !follows.blocked && (
             <span className={styles.hoverActions}>
               <button
                 type="button"
-                className={`${summary.is_following ? ui.btnOutline : ui.btnPrimary} ${ui.btnSmall}`}
-                disabled={busy}
-                onClick={() => void follow()}
+                className={`${follows.following ? ui.btnOutline : ui.btnPrimary} ${ui.btnSmall}`}
+                onClick={() =>
+                  sync.follow(summary.username, followState(summary), !follows.following, 'hover')
+                }
               >
-                {summary.is_following ? 'Following' : 'Follow'}
+                {follows.following ? 'Following' : 'Follow'}
               </button>
               <Link
                 href={`/trades/new?with=${summary.username}`}
@@ -145,6 +131,11 @@ export default function AuthorName({
               >
                 Offer a trade
               </Link>
+              {follows.error && (
+                <small role="alert" className={ui.error}>
+                  {follows.error}
+                </small>
+              )}
             </span>
           )}
         </span>

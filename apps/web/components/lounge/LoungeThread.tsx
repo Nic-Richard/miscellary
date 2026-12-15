@@ -10,7 +10,8 @@ import ReportDialog from '@/components/ReportDialog';
 import type { ReportTarget } from '@/components/ReportDialog';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { editReply, voteReply } from '@/lib/lounge';
+import { editReply } from '@/lib/lounge';
+import { useSync } from '@/lib/sync';
 import { timeAgo } from '@/lib/time';
 import ui from '@/components/ui.module.css';
 import AuthorName from './AuthorName';
@@ -52,6 +53,7 @@ export default function LoungeThread({
   autoFocus?: boolean;
 }) {
   const { user } = useAuth();
+  const sync = useSync();
   const [rows, setRows] = useState<LoungeReply[]>([]);
   const [sort, setSort] = useState<ReplySort>(parentId ? 'oldest' : 'top');
   const [page, setPage] = useState(1);
@@ -76,6 +78,7 @@ export default function LoungeThread({
 
   useEffect(() => {
     const controller = new AbortController();
+    const stamp = sync.stamp();
     setLoading(true);
     const params = new URLSearchParams({ page: String(page), sort });
     if (parentId) params.set('parent_id', parentId);
@@ -85,6 +88,7 @@ export default function LoungeThread({
     )
       .then((data) => {
         if (controller.signal.aborted) return;
+        sync.seenVotes('reply', data.results, stamp);
         setRows((current) => {
           if (page === 1) return data.results;
           const seen = new Set(current.map((row) => row.id));
@@ -101,7 +105,7 @@ export default function LoungeThread({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [postId, parentId, page, sort, version, user?.id]);
+  }, [postId, parentId, page, sort, version, user?.id, sync]);
 
   function patch(id: string, change: Partial<LoungeReply>) {
     setRows((current) => current.map((row) => (row.id === id ? { ...row, ...change } : row)));
@@ -149,7 +153,10 @@ export default function LoungeThread({
                 type="button"
                 className={`${ui.segment} ${sort === item.id ? ui.segmentOn : ''} ${styles.sort}`}
                 aria-pressed={sort === item.id}
-                onClick={() => setSort(item.id)}
+                onClick={() => {
+                  setSort(item.id);
+                  setPage(1);
+                }}
               >
                 {item.label}
               </button>
@@ -200,17 +207,7 @@ export default function LoungeThread({
             )}
             {!reply.removed && (
               <div className={styles.replyTools}>
-                <VoteControl
-                  compact
-                  score={reply.score}
-                  vote={reply.my_vote}
-                  label="this reply"
-                  onVote={async (value) => {
-                    const result = await voteReply(reply.id, value);
-                    patch(reply.id, { score: result.score, my_vote: result.my_vote });
-                    return result;
-                  }}
-                />
+                <VoteControl compact kind="reply" item={reply} label="this reply" />
                 {user && !parentId && !removed && (
                   <button type="button" className={styles.tool} onClick={() => setOpen(reply.id)}>
                     Reply
@@ -242,6 +239,11 @@ export default function LoungeThread({
                   >
                     Remove
                   </button>
+                )}
+                {sync.vote('reply', reply).error && (
+                  <span role="alert" className={ui.error}>
+                    {sync.vote('reply', reply).error}
+                  </span>
                 )}
               </div>
             )}
@@ -279,7 +281,13 @@ export default function LoungeThread({
                   supporter={supporter}
                   autoFocus
                   onCountChange={(delta) => {
-                    if (delta > 0) patch(reply.id, { child_count: reply.child_count + delta });
+                    setRows((current) =>
+                      current.map((row) =>
+                        row.id === reply.id
+                          ? { ...row, child_count: Math.max(0, row.child_count + delta) }
+                          : row,
+                      ),
+                    );
                     onCountChange?.(delta);
                   }}
                 />
