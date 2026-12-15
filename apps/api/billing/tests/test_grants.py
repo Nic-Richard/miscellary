@@ -366,3 +366,39 @@ def test_grants_from_before_scheduled_months_get_no_backlog(user):
 
     assert refresh_complimentary(grant) == 1
     assert StarBalance.objects.get(user=user).units == 200000
+
+
+def test_membership_shows_when_the_next_complimentary_month_starts(user, auth_client):
+    grant_supporter(user, "Reviewer", uuid4())
+    sub = auth_client.get(reverse("billing:membership")).json()["subscription"]
+    assert sub["next_month_at"] and sub["complimentary_until"] is None
+    month = actions.active_period(user)
+    assert sub["next_month_at"].startswith(month.ends_at.date().isoformat())
+    other = make_user()
+    grant_supporter(other, "Short", uuid4(), expires_at=timezone.now() + timedelta(days=3))
+    client = APIClient()
+    client.force_authenticate(other)
+    sub = client.get(reverse("billing:membership")).json()["subscription"]
+    assert sub["next_month_at"] is None and sub["complimentary_until"]
+
+
+def test_months_from_the_31st_come_back_to_the_31st():
+    start = timezone.now().replace(year=2027, month=1, day=31)
+    february = _add_month(start, start)
+    assert (february.month, february.day) == (2, 28)
+    march = _add_month(february, start)
+    assert (march.month, march.day) == (3, 31)
+
+
+def test_background_jobs_keep_running_when_one_fails():
+    jobs = "common.management.commands.run_background_jobs"
+    err = StringIO()
+    with (
+        patch(f"{jobs}.finish_pending_removals", side_effect=RuntimeError("stuck")),
+        patch(f"{jobs}.refresh_all_complimentary", return_value=(2, 0)) as months,
+        patch(f"{jobs}.time.sleep", side_effect=KeyboardInterrupt),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        call_command("run_background_jobs", "--watch", stdout=StringIO(), stderr=err)
+    assert months.called
+    assert "Set removals will retry (RuntimeError)." in err.getvalue()

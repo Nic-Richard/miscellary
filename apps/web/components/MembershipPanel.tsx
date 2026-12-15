@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { Membership } from '@miscellary/shared';
-import { publishingSummary, starAmount } from '@miscellary/shared';
+import { complimentaryNote, publishingSummary, starAmount } from '@miscellary/shared';
 import type { BadgeColour, BadgeFinish } from '@miscellary/shared';
 import BadgePicker from './BadgePicker';
 import { ApiRequestError, apiFetch } from '@/lib/api';
@@ -239,7 +239,7 @@ export default function MembershipPanel() {
           <p className={styles.lead}>
             {sub.active
               ? sub.complimentary
-                ? 'Supporter access is provided at no charge. There is no subscription to renew.'
+                ? complimentaryNote(sub)
                 : sub.auto_renews
                   ? `Renews ${renewal} for ${price(sub.price_cents, sub.currency)}. Cancel anytime and keep it until then.`
                   : `Ends ${renewal}. You keep your tickets afterwards.`

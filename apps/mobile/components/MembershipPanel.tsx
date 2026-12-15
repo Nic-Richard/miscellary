@@ -5,7 +5,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { Pressable, Switch, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import type { BadgeColour, BadgeFinish, Membership } from '@miscellary/shared';
-import { publishingSummary, starAmount } from '@miscellary/shared';
+import { complimentaryNote, publishingSummary, starAmount } from '@miscellary/shared';
 import { ApiRequestError, apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { createThemedStyles, fonts, useColors } from '@/lib/theme';
@@ -196,7 +196,7 @@ export default function MembershipPanel() {
         <Muted>
           {sub.active
             ? sub.complimentary
-              ? 'Supporter access is provided at no charge. There is no subscription to renew.'
+              ? complimentaryNote(sub)
               : sub.auto_renews
                 ? sub.provider === 'play'
                   ? `Renews ${renewal}. Google Play shows your renewal price.`

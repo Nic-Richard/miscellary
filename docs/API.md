@@ -177,6 +177,8 @@ ticket portion, not free, recycled-point or subscription bonus packs.
 Profiles add `subscriber_badge`, true during paid or complimentary Supporter access with visibility enabled.
 Membership includes `subscription.complimentary`; complimentary access has provider
 `complimentary`, no `paid_through` date or renewal, and no billing-management controls.
+Complimentary access also returns `subscription.next_month_at` (when the next month's
+tickets and bonus packs arrive, if access lasts that long) and `subscription.complimentary_until`.
 Staff ticket/Supporter grants are admin/management operations, with no public grant route.
 Complimentary months run from the grant date, wait while a paid month is running, and each
 adds the same tickets and bonus packs as a paid month while payments are on. Profiles, user

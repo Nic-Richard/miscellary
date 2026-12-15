@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { creatorActivity, packOdds, packPrice, starAmount } from './membership';
-import type { CreatorStats, PaidPackQuote } from './membership';
+import { complimentaryNote, creatorActivity, packOdds, packPrice, starAmount } from './membership';
+import type { CreatorStats, Membership, PaidPackQuote } from './membership';
 
 describe('Ticket pack confirmation', () => {
   it('shows the exact mixed price, including fractions', () => {
@@ -29,4 +29,33 @@ it('fills the 30-day activity window in UTC, including quiet days and month boun
   expect(activity[0]).toEqual({ day: '2026-02-20', openings: 0 });
   expect(activity[9]).toEqual({ day: '2026-03-01', openings: 7 });
   expect(activity.at(-1)).toEqual({ day: '2026-03-21', openings: 0 });
+});
+
+describe('Complimentary membership note', () => {
+  const sub = {
+    active: true,
+    complimentary: true,
+    paid_through: null,
+    auto_renews: false,
+    bonus_packs_remaining: 10,
+    price_cents: 499,
+    currency: 'USD',
+    monthly_bonus_packs: 10,
+    monthly_stars: 100,
+  } as Membership['subscription'];
+  const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'long' });
+
+  it('says when the next month arrives and that nothing renews', () => {
+    const next = '2027-01-15T10:00:00Z';
+    expect(complimentaryNote({ ...sub, next_month_at: next })).toBe(
+      `Supporter access is provided at no charge. Your next 100 tickets and 10 bonus packs arrive ${day(next)}. There is nothing to renew.`,
+    );
+  });
+
+  it('says when access ends', () => {
+    const until = '2027-01-03T10:00:00Z';
+    expect(complimentaryNote({ ...sub, complimentary_until: until })).toBe(
+      `Supporter access is provided at no charge. Access ends ${day(until)}.`,
+    );
+  });
 });

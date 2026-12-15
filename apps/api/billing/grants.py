@@ -126,9 +126,20 @@ def revoke_supporter(grant: ComplimentarySupporter) -> None:
         sync_supporter(grant.user_id)
 
 
-def _add_month(moment: datetime) -> datetime:
+def _add_month(moment: datetime, anchor: datetime | None = None) -> datetime:
+    """A month after moment, on the anchor's day where the month has one, so a run that began
+    on the 31st goes back to the 31st after February."""
     year, month = moment.year + (moment.month == 12), moment.month % 12 + 1
-    return moment.replace(year=year, month=month, day=min(moment.day, monthrange(year, month)[1]))
+    day = min((anchor or moment).day, monthrange(year, month)[1])
+    return moment.replace(year=year, month=month, day=day)
+
+
+def _run_start(periods: list) -> datetime:
+    start = periods[0].starts_at
+    for before, after in zip(periods, periods[1:], strict=False):
+        if after.starts_at != before.ends_at:
+            start = after.starts_at
+    return start
 
 
 def _after_paid(user: User, moment: datetime) -> datetime:
@@ -159,15 +170,18 @@ def refresh_complimentary(grant: ComplimentarySupporter, now: datetime | None = 
         grant = ComplimentarySupporter.objects.select_related("subscription").get(pk=grant.pk)
         if user.deleted_at or grant.revoked_at:
             return 0
-        last = grant.subscription.periods.order_by("-ends_at").first()
-        cursor = last.ends_at if last else grant.created_at
-        if grant.catch_up_from:
-            cursor = max(cursor, grant.catch_up_from)
+        periods = list(grant.subscription.periods.order_by("starts_at"))
+        cursor = periods[-1].ends_at if periods else grant.created_at
+        anchor = _run_start(periods) if periods else cursor
+        if grant.catch_up_from and grant.catch_up_from > cursor:
+            cursor = anchor = grant.catch_up_from
         while True:
-            cursor = _after_paid(user, cursor)
+            resumed = _after_paid(user, cursor)
+            if resumed != cursor:
+                cursor = anchor = resumed
             if cursor > now or (grant.expires_at and cursor >= grant.expires_at):
                 break
-            ends_at = _add_month(cursor)
+            ends_at = _add_month(cursor, anchor)
             if grant.expires_at:
                 ends_at = min(ends_at, grant.expires_at)
             paying = settings.MONETIZATION_ENABLED and user.is_active

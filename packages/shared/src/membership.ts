@@ -42,6 +42,9 @@ export interface Membership {
     provider?: 'web' | 'play' | 'complimentary' | null;
     complimentary?: boolean;
     paid_through: string | null;
+    /** When the next complimentary month starts, if access lasts that long. */
+    next_month_at?: string | null;
+    complimentary_until?: string | null;
     auto_renews: boolean;
     bonus_packs_remaining: number;
     price_cents: number;
@@ -136,6 +139,22 @@ export type PackPayment =
       request_key: string;
       max_stars_units?: number;
     };
+
+export function complimentaryNote(sub: Membership['subscription']): string {
+  const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'long' });
+  const parts = ['Supporter access is provided at no charge.'];
+  if (sub.next_month_at) {
+    parts.push(
+      `Your next ${sub.monthly_stars} tickets and ${sub.monthly_bonus_packs} bonus packs arrive ${day(sub.next_month_at)}.`,
+    );
+  }
+  parts.push(
+    sub.complimentary_until
+      ? `Access ends ${day(sub.complimentary_until)}.`
+      : 'There is nothing to renew.',
+  );
+  return parts.join(' ');
+}
 
 export function starAmount(units: number, unitsPerStar: number): string {
   return (units / unitsPerStar).toLocaleString(undefined, { maximumFractionDigits: 3 });

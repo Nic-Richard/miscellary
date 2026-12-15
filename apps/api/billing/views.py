@@ -34,6 +34,7 @@ from .actions import (
 from .models import (
     BillingReview,
     Checkout,
+    ComplimentarySupporter,
     MembershipSettings,
     StarBalance,
     StripeCustomer,
@@ -48,6 +49,16 @@ class MembershipView(APIView):
         assert isinstance(request.user, User)
         period = active_period(request.user) if settings.MONETIZATION_ENABLED else None
         complimentary = bool(period and period.subscription.provider == Subscription.COMPLIMENTARY)
+        gift = (
+            ComplimentarySupporter.objects.filter(subscription=period.subscription).first()
+            if period and complimentary
+            else None
+        )
+        next_month_at = (
+            period.ends_at
+            if period and gift and (gift.expires_at is None or gift.expires_at > period.ends_at)
+            else None
+        )
         options = MembershipSettings.objects.filter(
             user=request.user
         ).first() or MembershipSettings(user=request.user)
@@ -82,6 +93,8 @@ class MembershipView(APIView):
                     "complimentary": complimentary,
                     "provider": period.subscription.provider if period else None,
                     "paid_through": period.ends_at if period and not complimentary else None,
+                    "next_month_at": next_month_at,
+                    "complimentary_until": gift.expires_at if gift else None,
                     "auto_renews": period.subscription.auto_renews if period else False,
                     "bonus_packs_remaining": period.bonus_packs_remaining if period else 0,
                     "price_cents": SUBSCRIPTION_PRICE_CENTS,
