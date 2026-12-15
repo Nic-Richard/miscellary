@@ -15,11 +15,17 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         while True:
             try:
-                finished = finish_pending_removals()
+                finished, failed = finish_pending_removals()
                 if finished:
                     self.stdout.write(f"Finished {finished} set removal(s).")
-                while send_notice_emails():
-                    pass
+                if failed:
+                    self.stderr.write(f"{failed} set removal(s) will retry.")
+                while True:
+                    sent, unsent = send_notice_emails()
+                    if unsent:
+                        self.stderr.write(f"{unsent} removal email(s) will retry.")
+                    if not sent:
+                        break
             except Exception as error:  # noqa: BLE001 - try again on the next pass after any failure
                 if not options["watch"]:
                     raise

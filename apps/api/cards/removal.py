@@ -100,11 +100,15 @@ def finish_removal(removal: SetRemoval) -> bool:
     return True
 
 
-def finish_pending_removals() -> int:
-    finished = 0
+def finish_pending_removals() -> tuple[int, int]:
+    """Returns how many removals were finished and how many failed."""
+    finished = failed = 0
     for removal in SetRemoval.objects.filter(processed_at__isnull=True).order_by("created_at"):
-        finished += finish_removal(removal)
-    return finished
+        try:
+            finished += finish_removal(removal)
+        except Exception:  # noqa: BLE001 - one stuck removal shouldn't hold up the others
+            failed += 1
+    return finished, failed
 
 
 def _refund_batch(removal: SetRemoval) -> int:
@@ -208,15 +212,18 @@ def _notify(removal: SetRemoval) -> None:
     )
 
 
-def send_notice_emails(limit: int = 50) -> int:
+def send_notice_emails(limit: int = 50) -> tuple[int, int]:
     """Email removal notices one at a time, each marked sent in its own transaction.
-    Returns how many notices were handled, including ones with nobody left to email."""
+    Returns how many notices were handled, including ones with nobody left to email, and how
+    many failed and stay queued."""
     handled = 0
+    failed: list = []
     for _ in range(limit):
         with transaction.atomic():
             notice = (
                 Notification.objects.select_for_update(skip_locked=True, of=("self",))
                 .filter(kind=Notification.Kind.SET_REMOVED, emailed_at__isnull=True)
+                .exclude(pk__in=failed)
                 .select_related("recipient", "card_set")
                 .order_by("created_at")
                 .first()
@@ -231,16 +238,20 @@ def send_notice_emails(limit: int = 50) -> int:
                     or 0,
                     0,
                 )
-                send_set_removed_email(
-                    user,
-                    card_set.title,
-                    notice_lines(notice.detail, owing if notice.detail.get("creator") else 0),
-                    creator=bool(notice.detail.get("creator")),
-                )
+                try:
+                    send_set_removed_email(
+                        user,
+                        card_set.title,
+                        notice_lines(notice.detail, owing if notice.detail.get("creator") else 0),
+                        creator=bool(notice.detail.get("creator")),
+                    )
+                except Exception:  # noqa: BLE001 - one bad address shouldn't hold up the others
+                    failed.append(notice.pk)
+                    continue
             notice.emailed_at = timezone.now()
             notice.save(update_fields=["emailed_at"])
             handled += 1
-    return handled
+    return handled, len(failed)
 
 
 def tickets(units: int) -> str:

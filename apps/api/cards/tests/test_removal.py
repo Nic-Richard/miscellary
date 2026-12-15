@@ -1,5 +1,6 @@
 import threading
 from datetime import timedelta
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
@@ -189,15 +190,15 @@ def test_removal_and_finishing_can_run_again_safely(user, monkeypatch):
     assert remove_set(card_set, "Another reason").pk == removal.pk
 
     monkeypatch.setattr("cards.removal.BATCH_SIZE", 1)
-    assert finish_pending_removals() == 1
+    assert finish_pending_removals() == (1, 0)
     assert not finish_removal(removal)
-    assert finish_pending_removals() == 0
+    assert finish_pending_removals() == (0, 0)
     assert units(buyer) == 125000
     assert Notification.objects.filter(kind=Notification.Kind.SET_REMOVED).count() == 2
     assert not PackOpening.objects.filter(card_set=card_set, refunded_at__isnull=True).exists()
 
-    assert send_notice_emails() == 2
-    assert send_notice_emails() == 0
+    assert send_notice_emails() == (2, 0)
+    assert send_notice_emails() == (0, 0)
     assert sorted(m.to[0] for m in mail.outbox) == sorted([user.email, buyer.email])
     buyer_email = next(m for m in mail.outbox if m.to == [buyer.email])
     assert "You have 100 tickets back" in buyer_email.body
@@ -304,3 +305,36 @@ def test_removal_waits_for_a_pack_that_is_already_opening(monkeypatch):
     finish_pending_removals()
     assert units(buyer) == 125000
     assert units(creator) == 0
+
+
+def test_one_stuck_removal_or_email_does_not_hold_up_the_others(user):
+    stuck = published(make_user())
+    card_set = published(user)
+    buyer = make_user()
+    billing.grant_bundle(buyer, "web", "payment-1", "credits_125")
+    packs.open_pack_with_stars(buyer, card_set, uuid4(), 50000)
+    stuck_removal = remove_set(stuck, REASON)
+    remove_set(card_set, REASON)
+    real = finish_removal
+
+    def finish(removal):
+        if removal.pk == stuck_removal.pk:
+            raise RuntimeError("stuck")
+        return real(removal)
+
+    with patch("cards.removal.finish_removal", side_effect=finish):
+        assert finish_pending_removals() == (1, 1)
+    assert units(buyer) == 125000
+
+    real_send = mail.send_mail
+
+    def send(*args, recipient_list, **kwargs):
+        if recipient_list == [buyer.email]:
+            raise OSError("mailbox unavailable")
+        return real_send(*args, recipient_list=recipient_list, **kwargs)
+
+    with patch("accounts.emails.send_mail", side_effect=send):
+        assert send_notice_emails() == (1, 1)
+    assert [m.to for m in mail.outbox] == [[user.email]]
+    assert send_notice_emails() == (1, 0)
+    assert len(mail.outbox) == 2
