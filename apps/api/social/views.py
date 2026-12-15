@@ -15,8 +15,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import User
-from accounts.supporter import supporter_tier
-from billing.actions import badge_style, ring_style, visible_badge
+from accounts.supporter import supporter_display
 from cards import embeddings, search, tag_groups
 from cards import tags as tagging
 from cards.models import CardDefinition, CardSet
@@ -113,6 +112,7 @@ class ProfileView(APIView):
         sets = with_counts(
             CardSet.objects.filter(creator=user, status=CardSet.Status.PUBLISHED), me
         ).order_by("-published_at")
+        supporter = supporter_display(user)
         data = {
             "username": user.username,
             "display_name": user.profile.display_name,
@@ -121,10 +121,10 @@ class ProfileView(APIView):
             "binder_colour": user.profile.binder_colour,
             "avatar_url": user.profile.avatar_url,
             "is_demo": user.is_demo,
-            "subscriber_badge": visible_badge(user),
-            "badge_style": badge_style(user),
-            "ring_style": ring_style(user),
-            "supporter_tier": supporter_tier(user),
+            "subscriber_badge": supporter.badge is not None,
+            "badge_style": supporter.badge,
+            "ring_style": supporter.ring,
+            "supporter_tier": supporter.tier,
             "supporter_months": user.profile.supporter_months,
             "featured_card": featured_card(user),
             "showcase_slots": limit,
@@ -759,10 +759,13 @@ class UserSummaryView(APIView):
     def get(self, request: Request, username: str) -> Response:
         user = public_user(username)
         viewer = request.user if request.user.is_authenticated else None
+        ring = supporter_display(user).ring
         return Response(
             {
                 **CreatorSerializer(user).data,
-                "badge_style": ring_style(user),
+                "ring_style": ring,
+                # Older app builds read the ring from here.
+                "badge_style": ring,
                 "supporter_months": user.profile.supporter_months,
                 "bio": user.profile.bio,
                 "created_at": user.created_at,
@@ -822,6 +825,7 @@ class StatusView(APIView):
             ).values_list("card_set_id", flat=True)
             free_packs = len(followed - set(used))
         units = StarBalance.objects.filter(user=user).values_list("units", flat=True).first() or 0
+        supporter = supporter_display(user)
         return Response(
             {
                 "unread": unread_count(user),
@@ -830,7 +834,7 @@ class StatusView(APIView):
                     recipient=user, status=TradeOffer.Status.PENDING
                 ).count(),
                 "tickets": units // CREDIT_UNITS_PER_CREDIT,
-                "supporter_tier": supporter_tier(user),
-                "ring_style": ring_style(user),
+                "supporter_tier": supporter.tier,
+                "ring_style": supporter.ring,
             }
         )

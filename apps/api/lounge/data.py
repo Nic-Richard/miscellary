@@ -18,6 +18,7 @@ from django.db.models import (
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
+from accounts.supporter import supporter_display
 from billing.actions import active_period
 from cards.models import CardSet
 from cards.serializers import CardSerializer, CreatorSerializer
@@ -60,18 +61,6 @@ def subscriber_ids(rows) -> set:
             ends_at__gt=now,
         ).values_list("subscription__user_id", flat=True)
     )
-
-
-def badge(author, subscribers: set) -> str | None:
-    """The supporter's avatar ring, such as "gold-foil", or None when not shown."""
-    if author.pk not in subscribers:
-        return None
-    options = getattr(author, "membershipsettings", None)
-    if options is None:
-        return "gold-foil"
-    if not options.show_badge or not options.show_ring:
-        return None
-    return f"{options.badge_colour}-{options.badge_finish}"
 
 
 def showcase_card(card) -> dict:
@@ -166,7 +155,7 @@ def post_data(post, viewer, subscribers: set) -> dict[str, Any]:
         "title": "Removed post" if removed else post.title,
         "body": "" if removed else post.body,
         "author": None if removed else CreatorSerializer(post.author).data,
-        "author_badge": None if removed else badge(post.author, subscribers),
+        "author_badge": None if removed else supporter_display(post.author).ring,
         "created_at": post.created_at,
         "edited": post.edited_at is not None and not post.draft,
         "draft": post.draft,
@@ -206,14 +195,14 @@ def reply_rows(user, post, parent):
     )
 
 
-def reply_data(reply, viewer, subscribers: set, blocked: set, op_id) -> dict[str, Any]:
+def reply_data(reply, viewer, blocked: set, op_id) -> dict[str, Any]:
     removed = reply.deleted_at is not None or reply.author_id in blocked
     own = viewer.is_authenticated and viewer.pk == reply.author_id
     return {
         "id": str(reply.pk),
         "body": "" if removed else reply.body,
         "author": None if removed else CreatorSerializer(reply.author).data,
-        "author_badge": None if removed else badge(reply.author, subscribers),
+        "author_badge": None if removed else supporter_display(reply.author).ring,
         "is_op": not removed and reply.author_id == op_id,
         "parent_id": str(reply.parent_id) if reply.parent_id else None,
         "created_at": reply.created_at,

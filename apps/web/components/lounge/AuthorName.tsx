@@ -87,7 +87,7 @@ export default function AuthorName({
       {open && summary && (
         <span className={styles.hoverCard} role="dialog" aria-label={`${name}'s profile`}>
           <span className={styles.hoverHead}>
-            <Avatar person={summary} badge={summary.badge_style} size={40} />
+            <Avatar person={summary} badge={summary.ring_style} size={40} />
             <span>
               <b>
                 {summary.display_name || summary.username}

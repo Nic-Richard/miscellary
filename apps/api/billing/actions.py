@@ -262,7 +262,7 @@ def reverse_grant(grant: StarGrant, refunded: int, paid: int, *, restore: bool =
 
 
 def sync_supporter(user_id: UUID) -> None:
-    """Cache Supporter visibility without counting complimentary months as payments."""
+    """Cache what badges need: months supported, paid or complimentary, and when it ends."""
     periods = list(
         SubscriptionPeriod.objects.filter(subscription__user_id=user_id).select_related(
             "grant", "subscription"
@@ -274,7 +274,12 @@ def sync_supporter(user_id: UUID) -> None:
     ).values_list("grant_id", "units"):
         refunds[grant_id] = refunds.get(grant_id, 0) - units
     # A fully refunded month doesn't count towards the emblem.
-    paid = [p for p in periods if p.grant and refunds.get(p.grant.pk, 0) < p.grant.units]
+    months = [
+        p
+        for p in periods
+        if p.subscription.provider == Subscription.COMPLIMENTARY
+        or (p.grant and refunds.get(p.grant.pk, 0) < p.grant.units)
+    ]
     now = timezone.now()
     gifts = ComplimentarySupporter.objects.filter(
         user_id=user_id, revoked_at__isnull=True, created_at__lte=now
@@ -283,7 +288,7 @@ def sync_supporter(user_id: UUID) -> None:
     ends.extend(g.expires_at or datetime.max.replace(tzinfo=UTC) for g in gifts)
     shown = not MembershipSettings.objects.filter(user_id=user_id, show_badge=False).exists()
     Profile.objects.filter(user_id=user_id).update(
-        supporter_months=len(paid),
+        supporter_months=len(months),
         supporter_until=max(ends, default=None),
         supporter_shown=shown,
     )
@@ -296,47 +301,28 @@ def trade_restricted(user: User) -> bool:
 
 
 def active_period(user: User, at: datetime | None = None):
+    """The membership month in effect, preferring a paid one. Complimentary months only count
+    while payments are on."""
     at = at or timezone.now()
-    period = (
+    providers = list(Provider.values)
+    if settings.MONETIZATION_ENABLED:
+        providers.append(Subscription.COMPLIMENTARY)
+    return (
         SubscriptionPeriod.objects.filter(
             subscription__user=user,
-            subscription__provider__in=Provider.values,
+            subscription__provider__in=providers,
             subscription__user__is_active=True,
             starts_at__lte=at,
             ends_at__gt=at,
         )
         .select_related("subscription")
+        .order_by(
+            models.Case(
+                models.When(subscription__provider=Subscription.COMPLIMENTARY, then=1), default=0
+            )
+        )
         .first()
     )
-    if period or not settings.MONETIZATION_ENABLED:
-        return period
-    from .grants import complimentary_period
-
-    return complimentary_period(user, at)
-
-
-def visible_badge(user: User) -> bool:
-    return bool(
-        settings.MONETIZATION_ENABLED
-        and active_period(user)
-        and not MembershipSettings.objects.filter(user=user, show_badge=False).exists()
-    )
-
-
-def badge_style(user: User) -> str | None:
-    """The supporter badge as "colour-finish", or None when it isn't shown."""
-    if not visible_badge(user):
-        return None
-    options = MembershipSettings.objects.filter(user=user).first()
-    return f"{options.badge_colour}-{options.badge_finish}" if options else "gold-foil"
-
-
-def ring_style(user: User) -> str | None:
-    """The avatar ring as "colour-finish", or None when the supporter has turned it off."""
-    style = badge_style(user)
-    if style and MembershipSettings.objects.filter(user=user, show_ring=False).exists():
-        return None
-    return style
 
 
 def monthly_publications(user: User, at: datetime | None = None) -> tuple[int, int, datetime]:

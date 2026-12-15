@@ -245,6 +245,8 @@ class ComplimentarySupporter(models.Model):
     created_at = models.DateTimeField(default=timezone.now, editable=False)
     expires_at = models.DateTimeField(null=True, blank=True)
     revoked_at = models.DateTimeField(null=True, blank=True, editable=False)
+    # Grants made before months were scheduled start catching up here, not at the grant date.
+    catch_up_from = models.DateTimeField(null=True, blank=True, editable=False)
 
     def __str__(self) -> str:
         return f"Complimentary Supporter<{self.user_id}>"

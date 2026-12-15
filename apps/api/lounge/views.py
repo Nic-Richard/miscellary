@@ -328,8 +328,7 @@ class RepliesView(APIView):
             rows,
             request,
             lambda page: [
-                reply_data(reply, request.user, subscriber_ids(page), blocked, post.author_id)
-                for reply in page
+                reply_data(reply, request.user, blocked, post.author_id) for reply in page
             ],
         )
 
@@ -372,9 +371,7 @@ class RepliesView(APIView):
         )
         notify_mentions(user, reply.body, {recipient.pk}, lounge_post=post, lounge_reply=reply)
         row = reply_rows(user, post, parent).get(pk=reply.pk)
-        return Response(
-            reply_data(row, user, subscriber_ids([row]), set(), post.author_id), status=201
-        )
+        return Response(reply_data(row, user, set(), post.author_id), status=201)
 
 
 class ReplyView(APIView):
@@ -391,7 +388,7 @@ class ReplyView(APIView):
             body=serializer.validated_data["body"], edited_at=timezone.now()
         )
         row = reply_rows(user, reply.post, reply.parent).get(pk=reply.pk)
-        return Response(reply_data(row, user, subscriber_ids([row]), set(), reply.post.author_id))
+        return Response(reply_data(row, user, set(), reply.post.author_id))
 
     @transaction.atomic
     def delete(self, request: Request, reply_id) -> Response:

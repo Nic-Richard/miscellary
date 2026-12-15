@@ -1,11 +1,17 @@
-from datetime import UTC, datetime
+from calendar import monthrange
+from datetime import datetime, timedelta
 from uuid import UUID, uuid5
 
+from django.conf import settings
 from django.db import models, transaction
 from django.utils import timezone
 
 from accounts.models import User
-from common.monetization import CREDIT_UNITS_PER_CREDIT, SUBSCRIPTION_BONUS_CREDITS
+from common.monetization import (
+    CREDIT_UNITS_PER_CREDIT,
+    SUBSCRIPTION_BONUS_CREDITS,
+    SUBSCRIPTION_BONUS_PACKS,
+)
 
 from .actions import BillingError, lock_accounts, record_entry, sync_supporter
 from .models import (
@@ -100,7 +106,7 @@ def grant_supporter(
         expires_at=expires_at,
         granted_by=actor,
     )
-    sync_supporter(locked.pk)
+    refresh_complimentary(grant)
     return grant
 
 
@@ -111,52 +117,92 @@ def revoke_supporter(grant: ComplimentarySupporter) -> None:
     if grant.revoked_at is None:
         grant.revoked_at = timezone.now()
         grant.save(update_fields=["revoked_at"])
+        # The current month ends now, taking its unused bonus packs with it.
+        for period in SubscriptionPeriod.objects.filter(
+            subscription_id=grant.subscription_id, ends_at__gt=grant.revoked_at
+        ):
+            period.ends_at = max(grant.revoked_at, period.starts_at + timedelta(microseconds=1))
+            period.save(update_fields=["ends_at"])
         sync_supporter(grant.user_id)
 
 
-@transaction.atomic
-def complimentary_period(user: User, at: datetime) -> SubscriptionPeriod | None:
-    grants = ComplimentarySupporter.objects.filter(
-        user=user,
-        revoked_at__isnull=True,
-        created_at__lte=at,
-    ).filter(models.Q(expires_at__isnull=True) | models.Q(expires_at__gt=at))
-    if not grants.exists():
-        return None
-    locked = lock_accounts([user.pk])[user.pk]
-    if not locked.is_active:
-        return None
-    paid = (
-        SubscriptionPeriod.objects.filter(
-            subscription__user=locked,
-            subscription__provider__in=Provider.values,
-            starts_at__lte=at,
-            ends_at__gt=at,
+def _add_month(moment: datetime) -> datetime:
+    year, month = moment.year + (moment.month == 12), moment.month % 12 + 1
+    return moment.replace(year=year, month=month, day=min(moment.day, monthrange(year, month)[1]))
+
+
+def _after_paid(user: User, moment: datetime) -> datetime:
+    while True:
+        paid = (
+            SubscriptionPeriod.objects.filter(
+                subscription__user=user,
+                subscription__provider__in=Provider.values,
+                starts_at__lte=moment,
+                ends_at__gt=moment,
+            )
+            .order_by("-ends_at")
+            .first()
         )
-        .select_related("subscription")
-        .first()
-    )
-    if paid:
-        return paid
-    grant = grants.first()
-    if grant is None:
-        return None
-    # Benefits accrue in UTC calendar months, without creating payment receipts or renewals.
-    at = at.astimezone(UTC)
-    month = datetime(at.year, at.month, 1, tzinfo=UTC)
-    next_month = datetime(at.year + (at.month == 12), at.month % 12 + 1, 1, tzinfo=UTC)
-    starts_at = max(month, grant.created_at)
-    ends_at = min(next_month, grant.expires_at) if grant.expires_at else next_month
-    period, created = SubscriptionPeriod.objects.get_or_create(
-        subscription=grant.subscription,
-        starts_at=starts_at,
-        defaults={"ends_at": ends_at},
-    )
-    if created:
-        grant_tickets(
-            locked,
-            SUBSCRIPTION_BONUS_CREDITS,
-            "Complimentary Supporter monthly tickets",
-            uuid5(grant.pk, month.isoformat()),
+        if paid is None:
+            return moment
+        moment = paid.ends_at
+
+
+def refresh_complimentary(grant: ComplimentarySupporter, now: datetime | None = None) -> int:
+    """Start every complimentary month that's due, catching up missed ones. Months wait while
+    a paid month runs, and pay nothing while payments are off or the account is suspended, so
+    turning payments on doesn't hand out a backlog."""
+    now = now or timezone.now()
+    started = 0
+    with transaction.atomic():
+        user = lock_accounts([grant.user_id])[grant.user_id]
+        grant = ComplimentarySupporter.objects.select_related("subscription").get(pk=grant.pk)
+        if user.deleted_at or grant.revoked_at:
+            return 0
+        last = grant.subscription.periods.order_by("-ends_at").first()
+        cursor = last.ends_at if last else grant.created_at
+        if grant.catch_up_from:
+            cursor = max(cursor, grant.catch_up_from)
+        while True:
+            cursor = _after_paid(user, cursor)
+            if cursor > now or (grant.expires_at and cursor >= grant.expires_at):
+                break
+            ends_at = _add_month(cursor)
+            if grant.expires_at:
+                ends_at = min(ends_at, grant.expires_at)
+            paying = settings.MONETIZATION_ENABLED and user.is_active
+            SubscriptionPeriod.objects.create(
+                subscription=grant.subscription,
+                starts_at=cursor,
+                ends_at=ends_at,
+                bonus_packs_remaining=SUBSCRIPTION_BONUS_PACKS if paying else 0,
+            )
+            if paying:
+                grant_tickets(
+                    user,
+                    SUBSCRIPTION_BONUS_CREDITS,
+                    "Complimentary Supporter monthly tickets",
+                    uuid5(grant.pk, cursor.isoformat()),
+                )
+            cursor = ends_at
+            started += 1
+        sync_supporter(user.pk)
+    return started
+
+
+def refresh_all_complimentary() -> tuple[int, int]:
+    """Returns how many months were started and how many grants failed."""
+    started = failed = 0
+    now = timezone.now()
+    for grant in (
+        ComplimentarySupporter.objects.filter(
+            revoked_at__isnull=True, user__deleted_at__isnull=True
         )
-    return period
+        .filter(models.Q(expires_at__isnull=True) | models.Q(expires_at__gt=now))
+        .order_by("created_at")
+    ):
+        try:
+            started += refresh_complimentary(grant, now)
+        except Exception:  # noqa: BLE001 - one bad grant shouldn't hold up everyone else's months
+            failed += 1
+    return started, failed

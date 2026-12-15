@@ -12,9 +12,8 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.lifecycle import delete_account
-from accounts.supporter import supporter_tier
+from accounts.supporter import supporter_display, supporter_tier
 from billing import actions
-from billing.actions import visible_badge
 from billing.models import MembershipSettings, StarBalance, StarEntry, StarGrant, SubscriptionPeriod
 from billing.stats import creator_stats
 from cards.publishing import publish_set
@@ -121,23 +120,25 @@ def test_creator_stats_are_private_and_advanced_only_during_paid_period(user, au
 
 
 def test_supporter_badge_is_optional_and_expires(user, auth_client, settings):
-    assert not visible_badge(user)
+    def badge():
+        user.refresh_from_db()
+        return supporter_display(user).badge
+
+    assert badge() is None
     period = subscribe(user)
-    assert visible_badge(user)
+    assert badge() == "gold-foil"
     route = reverse("billing:membership")
     response = auth_client.patch(route, {"show_badge": False}, format="json")
     assert response.status_code == 200 and not response.data["show_badge"]
-    assert not visible_badge(user)
+    assert badge() is None
     assert not MembershipSettings.objects.filter(user=make_user()).exists()
-    auth_client.patch(route, {"show_badge": True}, format="json")
-    assert visible_badge(user)
+    auth_client.patch(route, {"show_badge": True, "show_ring": False}, format="json")
+    assert badge() == "gold-foil" and supporter_display(user).ring is None
     settings.MONETIZATION_ENABLED = False
-    assert not visible_badge(user)
+    assert badge() is None
     settings.MONETIZATION_ENABLED = True
-    period.ends_at = timezone.now() - timedelta(seconds=1)
-    period.starts_at = period.ends_at - timedelta(days=30)
-    period.save()
-    assert not visible_badge(user)
+    with patch("django.utils.timezone.now", return_value=period.ends_at):
+        assert badge() is None
 
 
 def test_supporter_emblem_counts_paid_months_and_follows_settings(user, auth_client):

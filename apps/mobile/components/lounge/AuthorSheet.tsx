@@ -78,7 +78,7 @@ export default function AuthorSheet({
       header={
         summary ? (
           <View style={styles.head}>
-            <Avatar person={summary} badge={summary.badge_style} size={52} />
+            <Avatar person={summary} badge={summary.ring_style} size={52} />
             <View style={styles.headText}>
               <View style={styles.nameRow}>
                 <Text numberOfLines={1} style={styles.name}>

@@ -178,6 +178,10 @@ Profiles add `subscriber_badge`, true during paid or complimentary Supporter acc
 Membership includes `subscription.complimentary`; complimentary access has provider
 `complimentary`, no `paid_through` date or renewal, and no billing-management controls.
 Staff ticket/Supporter grants are admin/management operations, with no public grant route.
+Complimentary months run from the grant date, wait while a paid month is running, and each
+adds the same tickets and bonus packs as a paid month while payments are on. Profiles, user
+summaries, the status bar and Lounge posts all take the emblem, badge and ring from the same
+place; user summaries return the ring as `ring_style` (and, for older app builds, `badge_style`).
 
 Creator stats include monthly publication usage. Subscriber details add current collection
 holders, complete binders and average completion per set (unique cards, not duplicate copies),

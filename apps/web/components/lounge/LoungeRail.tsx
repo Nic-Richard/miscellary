@@ -207,7 +207,7 @@ function AuthorCard({ username }: { username: string }) {
   return (
     <section className={`${styles.railBox} ${styles.authorCard}`} aria-label="About the author">
       <div className={styles.authorHead}>
-        <Avatar person={person} badge={person.badge_style} size={56} />
+        <Avatar person={person} badge={person.ring_style} size={56} />
         <div>
           <Link href={`/users/${person.username}`} className={styles.authorName}>
             {person.display_name || person.username}

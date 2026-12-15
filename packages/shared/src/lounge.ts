@@ -68,7 +68,7 @@ export interface SavedFolder {
   count: number;
 }
 export interface UserSummary extends Creator {
-  badge_style: BadgeStyle;
+  ring_style: BadgeStyle;
   supporter_months: number;
   bio: string;
   created_at: string;

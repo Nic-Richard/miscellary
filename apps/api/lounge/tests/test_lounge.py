@@ -5,8 +5,7 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from billing.actions import grant_subscription_period
-from billing.models import MembershipSettings
+from billing.actions import grant_subscription_period, sync_supporter
 from cards.models import CardSet
 from cards.publishing import publish_set
 from cards.tests.helpers import fill_publishable, make_set
@@ -72,10 +71,10 @@ def test_owned_showcases_and_expiry(user, auth_client):
     legacy = auth_client.get(reverse("lounge:post", args=[response.data["id"]]))
     assert legacy.data["style"] == "plain" and len(legacy.data["cards"]) == 2
     Post.objects.filter(pk=response.data["id"]).update(style=Post.Style.BINDER)
-    MembershipSettings.objects.create(user=user, show_badge=False)
+    auth_client.patch(reverse("billing:membership"), {"show_badge": False}, format="json")
     hidden = auth_client.get(reverse("lounge:post", args=[response.data["id"]]))
     assert hidden.data["author_badge"] is None and hidden.data["style"] == "binder"
-    MembershipSettings.objects.filter(user=user).update(show_badge=True)
+    auth_client.patch(reverse("billing:membership"), {"show_badge": True}, format="json")
     CardSet.objects.filter(pk=card_set.pk).update(status=CardSet.Status.DELETED)
     assert (
         auth_client.get(reverse("lounge:post", args=[response.data["id"]])).data["cards"][0]
@@ -92,6 +91,7 @@ def test_owned_showcases_and_expiry(user, auth_client):
     period.ends_at = now - timedelta(seconds=1)
     period.starts_at = now - timedelta(days=30)
     period.save()
+    sync_supporter(user.pk)
     response = auth_client.get(reverse("lounge:post", args=[response.data["id"]]))
     assert response.data["style"] == "plain" and response.data["body"] == "A few favourites."
     assert response.data["author_badge"] is None
